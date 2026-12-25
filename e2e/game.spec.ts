@@ -214,6 +214,17 @@ const covered = (page: Page, cols: number, rows: number) =>
     [cols, rows],
   )
 
+/** Lists buttons and tickets that reach over the edge of the window. */
+const cutOff = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.hud button, .ticket .limits')]
+      .filter((el) => {
+        const r = el.getBoundingClientRect()
+        return r.width > 0 && (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight)
+      })
+      .map((el) => el.getAttribute('aria-label') ?? el.textContent),
+  )
+
 for (const [h, hall] of HALLS.entries()) {
   test.describe(hall.name, () => {
     test.use({ save: OPEN_ALL })
@@ -223,6 +234,7 @@ for (const [h, hall] of HALLS.entries()) {
         if (of !== h) continue
         await player.goTo(i)
         expect(await covered(page, board.cols, board.rows), `${name} while building`).toEqual([])
+        expect(await cutOff(page), `${name}: buttons outside the window`).toEqual([])
         await player.press('Play')
         await player.settle()
         expect(await covered(page, board.cols, board.rows), `${name} while running`).toEqual([])

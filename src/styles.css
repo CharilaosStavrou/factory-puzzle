@@ -97,9 +97,11 @@ kbd {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
 }
 
 .corner {
+  flex: none;
   display: flex;
   gap: 6px;
 }
@@ -124,6 +126,8 @@ kbd {
   border-radius: 10px;
   font-size: 22px;
   max-width: 300px;
+  /* A long level name is shortened. It never pushes the other buttons away. */
+  min-width: 0;
 }
 
 .level b {
