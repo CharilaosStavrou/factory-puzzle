@@ -98,7 +98,7 @@ export const SOLUTIONS: Record<string, { naive: Solution; layouts: Solution[] }>
   'look-before-you-paint': {
     naive: { map: ['. . . . . . .', '. . . . . . .', 'S C> = > > K> X', '. . . . . B .', '. . . . . . .'], stars: [] },
     layouts: [
-      { map: ['. . . . . . .', '. . . . . . .', 'S K> C> = > > X', '. > > > > B .', '. . . . . . .'], stars: all },
+      { map: ['. . . . . . .', '. . . . . . .', 'S > > K> C> = X', '. . . > > B .', '. . . . . . .'], stars: all },
       { map: ['. . . . . . .', '> C> = v . . .', 'S C> = > > K> X', '. . . . . B .', '. . . . . . .'], stars: ['order', 'area'] },
     ],
   },
@@ -126,7 +126,7 @@ export const SOLUTIONS: Record<string, { naive: Solution; layouts: Solution[] }>
   'stand-in': {
     naive: { map: ['. . . . . . .', 'S > > P> > > X', '. . . . . . .'], stars: [] },
     layouts: [
-      { map: ['. . . . . . .', 'S P> > > > > X', '> > P> ^ . . .'], stars: all },
+      { map: ['> P> v . . . .', 'S P> > > > > X', '. . . . . . .'], stars: all },
       { map: ['> P> > > > v .', 'S . . . . > X', '> P> > > > ^ .'], stars: ['order'] },
     ],
   },

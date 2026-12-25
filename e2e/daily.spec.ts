@@ -156,6 +156,18 @@ test('a reload comes back to the open daily puzzle, and the next day to the cour
   expect((await player.state()).levelIndex).toBe(0)
 })
 
+test.describe('from the last level', () => {
+  test.use({ save: OPEN_ALL.replace('"last":"warm-up"', '"last":"one-for-two"') })
+  test('the daily puzzle is in view as soon as the map opens', async ({ player }) => {
+    const { page } = player
+    expect((await player.state()).levelIndex).toBe(19)
+    await player.press(/^Level map/)
+    await expect(page.getByRole('button', { name: 'Level 20, One for two, 1 of 3 stars', exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('button', { name: /^Play the daily puzzle/ })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('button', { name: 'Close map' })).toBeInViewport({ ratio: 1 })
+  })
+})
+
 test('a shared link opens the daily puzzle', async ({ player }) => {
   const { page } = player
   await clock(page, '2027-03-10T12:00:00Z')

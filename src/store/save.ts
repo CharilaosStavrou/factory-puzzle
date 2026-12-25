@@ -107,8 +107,8 @@ export function restore(level: Level, stored: Stored[] | undefined, firstId: num
 }
 
 /**
- * Brings the records of rebuilt levels up to date. Stars are never taken away. A line that no longer
- * delivers anything is cleared. Price and floor records only stay if the stored line still meets the order.
+ * Brings the records of rebuilt levels up to date. Stars are never taken away. A line that worked and
+ * no longer delivers anything is cleared. Price and floor records only stay if the stored line still meets the order.
  * Returns the ids of the levels whose floor or records changed.
  */
 export function renew(p: Progress, levels: Level[]): { progress: Progress; renewed: string[] } {
@@ -121,13 +121,14 @@ export function renew(p: Progress, levels: Level[]): { progress: Progress; renew
     const line = restore(l, old, 1)
     const r = line.length && line.length === old.length ? judge(l, line) : null
     // Pieces may still fit the floor and yet lead nowhere, because the source has moved.
-    const works = !!r?.delivered.some((n) => n > 0)
-    if (old.length && !works) layouts[l.id] = []
+    // A line the player had only begun is left as it is.
+    const broken = !!p.best[l.id] && old.length > 0 && !r?.delivered.some((n) => n > 0)
+    if (broken) layouts[l.id] = []
     const record = r?.stars.order ? { cost: r.cost, area: r.area } : null
     const changed = !!p.best[l.id] && (record?.cost !== p.best[l.id].cost || record.area !== p.best[l.id].area)
     if (record && p.best[l.id]) best[l.id] = record
     else delete best[l.id]
-    if ((old.length && !works) || changed) renewed.push(l.id)
+    if (broken || changed) renewed.push(l.id)
   }
   return { progress: { ...p, best, layouts, revs }, renewed }
 }

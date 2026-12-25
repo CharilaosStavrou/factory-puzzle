@@ -32,7 +32,7 @@ New pieces come alone: an intro level offers only belts and the new piece. If it
 |---|-------|-----------|----------|--------|------------|
 | 11 | Cracked | scanner | Bring the line to the scrap bin instead of building a line for the scrap. | 9 | 3 |
 | 12 | Skip the queue | sorter | Parts that need no work can go around the busy machine. | 8 | 3 |
-| 13 | Look before you paint | | Check before the slow machine, so it never wastes time on scrap. | 8 | 4 |
+| 13 | Look before you paint | | Check before the slow machine, so it never wastes time on scrap. | 6 | 4 |
 | 14 | Round again | | A part that failed can go back through the same machine. | 8 | 4 |
 | 15 | Two for one | | Two products can share one machine if you sort them again afterwards. | 10 | 5 |
 
@@ -43,7 +43,7 @@ Every stop is on the plan before the run: which machine, how long, how often, wh
 | # | Level | New piece | The idea | Pieces | Difficulty |
 |---|-------|-----------|----------|--------|------------|
 | 16 | Work ahead | | What a fast machine makes before its stop keeps the slow one behind it busy. | 3 | 3 |
-| 17 | Stand-in | | Two machines that never rest together are one machine that never rests. | 9 | 3 |
+| 17 | Stand-in | | Two machines that never rest together are one machine that never rests. | 8 | 3 |
 | 18 | Catch up | | If the machine is faster than its supply, let the work wait in front of it and it catches up. | 4 | 3 |
 | 19 | Rest together | | Two machines in a row should rest at the same time, so the line stops once and not twice. | 8 | 4 |
 | 20 | One for two | | One spare machine can cover two lines, if both can reach it. | 17 | 5 |
@@ -56,6 +56,7 @@ The first versions of these levels could be solved by trying spots at random.
 - Level 6: a painter waits behind the press. The obvious place for the buffer is in front of the painter, because that is the machine that waits. It changes nothing there: the press cannot make boxes fast enough during the short rush. The sheets have to be saved in front of the press.
 - Level 9: the truck stays only 5 seconds. Sliding the press alone never gets past half of the order. Of the 25 straight lines with one press and at most one buffer, only one meets it.
 - Level 12: the second layout no longer takes the same bypass by a longer road. It brings an old press in the far corner back to work, which is cheaper in money and costs more floor.
+- Level 13: the cracked boxes no longer come exactly every third time. A source feeds its sides in turn, so three belts used to sort them without a scanner. The search found it.
 
 ## Rejected
 
