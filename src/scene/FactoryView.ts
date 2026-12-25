@@ -390,7 +390,7 @@ export class FactoryView {
     switch (p.type) {
       case 'belt': {
         const shape = beltShape(p.rot, link.from)
-        put(b[shape], [a.scroll, 1, link.slowIn ? 1 : 0, link.slowOut ? 1 : 0])
+        put(b[shape], [a.scroll, 1, link.slowIn ? 1 : this.outOfStep(a, link.prev), link.slowOut ? 1 : this.outOfStep(a, link.next)])
         if (shape === 'straight') {
           for (const side of [1, -1]) {
             // A belt joining from this side needs an opening in the rail.
@@ -469,6 +469,14 @@ export class FactoryView {
       case 'arm':
         this.drawArm(p, st, y, sxz, sy, heat[0], layout, level)
     }
+  }
+
+  /** How far the printed arrows of two neighbouring belts are apart, from 0 to 1. One may have stopped. */
+  private outOfStep(a: Actor, other: number | undefined) {
+    const b = other === undefined ? undefined : this.actors.get(other)
+    if (!b) return 0
+    const off = (a.scroll - b.scroll) / ARROW_GAP
+    return Math.min(1, Math.abs(off - Math.round(off)) / 0.08)
   }
 
   private drawArm(p: Piece, st: Station | undefined, y: number, sxz: number, sy: number, heat: number, layout: Piece[], level: Level) {
@@ -568,6 +576,9 @@ interface Link {
   /** Whether the neighbour before or behind is something other than a belt. */
   slowIn: boolean
   slowOut: boolean
+  /** The belts before and behind, if they are belts. */
+  prev?: number
+  next?: number
 }
 const LOOSE: Link = { from: [], open: false, slowIn: false, slowOut: false }
 
@@ -581,10 +592,17 @@ function joints(pieces: Piece[], aisles: Cell[]): Map<number, Link> {
     for (const e of exits) {
       if (e.lift) continue
       mine.open = true
-      if (e.to.type === 'belt') mine.slowOut = false
+      if (e.to.type === 'belt') {
+        mine.slowOut = false
+        if (p.type === 'belt') mine.next = e.to.id
+      }
       const theirs = out.get(e.to.id)!
       if (e.dir !== opposite(e.to.rot)) theirs.from.push(e.dir)
-      if (p.type === 'belt') theirs.slowIn = false
+      if (p.type === 'belt') {
+        theirs.slowIn = false
+        // A belt from behind counts more than one that joins from the side.
+        if (theirs.prev === undefined || e.dir === e.to.rot) theirs.prev = p.id
+      }
     }
     if (!exits.length && p.type === 'belt') mine.slowOut = false
   }
