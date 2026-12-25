@@ -44,4 +44,4 @@ The tests run all of them and fail if a star cannot be earned, if the first try 
 
 ## Saves
 
-Saves are keyed by level id, never by number, and every entry is checked when it is read. `src/store/saves/v1.json` is a real save from the first version that had them. It must always load, so never edit it.
+Saves are keyed by level id, never by number, and every entry is checked when it is read. `src/store/saves/v1.json` is a sample in the format of the first version that could save. Players have saves like it, so it must always load. Never edit it.

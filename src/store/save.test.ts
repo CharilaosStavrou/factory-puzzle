@@ -5,7 +5,7 @@ import { placedOn } from '../levels/map'
 import { SOLUTIONS } from '../levels/solutions'
 import { decode, EMPTY, encode, restore, store } from './save'
 
-/** Written by the first version that could save. Never edit this file: real players have saves like it. */
+/** A sample in the format of the first version that could save. Never edit it: real players have saves like it. */
 const old = readFileSync(new URL('./saves/v1.json', import.meta.url), 'utf8')
 const level = (id: string) => LEVELS.find((l) => l.id === id)!
 
