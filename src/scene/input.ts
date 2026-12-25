@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { wakeSound } from '../audio/sound'
 import { cellsOf, inside, isFixed, pieceAt, same } from '../sim/grid'
-import type { Cell, Piece } from '../sim/types'
+import { leadsOut } from '../sim/draw'
+import type { Cell, Dir, Piece, PieceType } from '../sim/types'
 import { actions, levelOf, useGame } from '../store/game'
 import { camera } from './Rig'
 import { cellAt, groundAt, hitBlock, view } from './space'
@@ -17,7 +18,19 @@ type Gesture =
   | { kind: 'pan'; x: number; y: number; moved: boolean }
   | { kind: 'pinch'; dist: number; x: number; y: number }
 
-const HEIGHT = { source: 0.9, belt: 0.36, press: 1.3, painter: 1.05, dock: 0.6 }
+const HEIGHT: Record<PieceType, number> = {
+  source: 0.9,
+  dock: 0.5,
+  bin: 0.5,
+  belt: 0.36,
+  press: 1.3,
+  painter: 1.05,
+  arm: 0.9,
+  buffer: 1.25,
+  assembler: 1.2,
+  scanner: 1.05,
+  sorter: 0.5,
+}
 
 /** The piece under a screen point, tallest things first, so tapping a machine's top works. */
 function pieceUnder(x: number, y: number): Piece | null {
@@ -41,6 +54,12 @@ export function listenToBoard(canvas: HTMLCanvasElement) {
 
   const pan = (x0: number, y0: number, x1: number, y1: number) => {
     if (groundAt(x0, y0, from) && groundAt(x1, y1, to)) camera.pan(from.x - to.x, from.z - to.z)
+  }
+  /** Direction on the floor of a drag that has just begun. */
+  const headingOf = (x0: number, y0: number, x1: number, y1: number): Dir => {
+    if (!groundAt(x0, y0, from) || !groundAt(x1, y1, to)) return 0
+    const [dx, dz] = [to.x - from.x, to.z - from.z]
+    return Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 0 : 2) : dz > 0 ? 1 : 3
   }
   const cancel = () => {
     actions.cancelBelt()
@@ -125,10 +144,13 @@ export function listenToBoard(canvas: HTMLCanvasElement) {
       if (Math.hypot(e.clientX - g.x, e.clientY - g.y) < (e.pointerType === 'mouse' ? 5 : 9)) return
       const { piece } = g
       const grabbed = cellAt(g.x, g.y) ?? piece
-      if (piece.type === 'source' || piece.type === 'belt') {
-        actions.startBelt({ x: piece.x, z: piece.z })
+      const { pieces, selected, tapped } = useGame.getState()
+      const all = [...levelOf(useGame.getState()).fixed, ...pieces]
+      const heading = headingOf(g.x, g.y, e.clientX, e.clientY)
+      if (!(tapped && selected === piece.id) && leadsOut(piece, heading, all)) {
+        actions.startBelt(cellsOf(piece).at(-1)!)
         g = { kind: 'belt' }
-      } else if (piece.type === 'dock') {
+      } else if (isFixed(piece)) {
         g = { kind: 'pan', x: e.clientX, y: e.clientY, moved: false }
         return
       } else {
@@ -203,7 +225,7 @@ const LIFT = 64
 export const trayDrag = {
   move(e: PointerEvent) {
     const cell = cellAt(e.clientX, e.clientY - (e.pointerType === 'mouse' ? 0 : LIFT))
-    actions.aim(onBoard(cell) ? cell : null)
+    actions.aim(onBoard(cell) ? cell : null, true)
   },
   drop() {
     if (useGame.getState().ghost) actions.drop()

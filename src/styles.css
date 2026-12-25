@@ -99,7 +99,6 @@ kbd {
   align-items: center;
 }
 
-.levels,
 .corner {
   display: flex;
   gap: 6px;
@@ -113,39 +112,47 @@ kbd {
     inset 0 1px 0 #ffffff1f,
     0 0 0 1px #0009,
     0 3px 8px #0007;
-  color: var(--dust);
+  color: var(--chalk);
 }
 
+/* Opens the map, and says where the player is. */
 .level {
-  min-width: 54px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 10px;
   border-radius: 10px;
-  display: grid;
-  place-content: center;
-  justify-items: center;
+  font-size: 22px;
+  max-width: 300px;
 }
 
 .level b {
-  font: 800 20px/1 var(--tall);
+  font: 760 18px/1 var(--body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-top: 2px;
 }
 
-.level .pips {
+.pips {
   display: flex;
-  font-size: 10px;
   gap: 1px;
-  margin-top: 3px;
+  font-size: 13px;
+  color: #7d8489;
 }
 
-.level[aria-current] {
+.pips svg[fill='currentColor'] {
+  color: var(--signal);
+}
+
+.round[aria-expanded='true'] {
   background: linear-gradient(#f6e8c6, #dcc794);
   color: var(--ink);
 }
 
-.level .pips svg[fill='currentColor'] {
-  color: var(--signal);
-}
-
-.level[aria-current] .pips svg[fill='currentColor'] {
-  color: #a86f00;
+.round.offer {
+  color: #ffd27a;
+  animation: hint-round 1.6s ease-in-out infinite;
 }
 
 .round {
@@ -203,7 +210,8 @@ kbd {
   background: var(--cobalt);
 }
 
-.order {
+/* Takes the free room, and holds the clock when there are two orders. */
+.rest {
   flex: 1;
   min-width: 0;
 }
@@ -253,6 +261,7 @@ kbd {
 }
 
 .limits {
+  flex: none;
   display: grid;
   gap: 1px;
 }
@@ -606,6 +615,110 @@ kbd {
 
 /* ------------------------------------------------------------ result */
 
+.nudge {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  font-size: 18px;
+  font-weight: 640;
+  color: #ffdf9e;
+}
+
+.nudge svg {
+  flex: none;
+  font-size: 22px;
+}
+
+.compare {
+  width: auto;
+  margin: 10px auto 0;
+  font-size: 16px;
+}
+
+.compare caption {
+  font-weight: 640;
+  padding-bottom: 2px;
+}
+
+.compare th,
+.compare td {
+  padding: 3px 14px;
+  text-align: right;
+}
+
+.compare th svg {
+  vertical-align: -0.15em;
+}
+
+.compare tbody th {
+  text-align: left;
+  padding-left: 4px;
+}
+
+.compare .good {
+  color: #6fe3a9;
+  font-weight: 760;
+}
+
+/* The hint card takes the tray's place, so the board keeps its size. */
+.hints {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 460px;
+  padding: 10px 14px 14px;
+  border-radius: 14px;
+  color: var(--ink);
+  background: linear-gradient(100deg, #f1e2bd, #e5d1a0 70%, #dbc48d);
+  box-shadow: 0 10px 30px #000a;
+  animation: rise 0.25s ease-out;
+}
+
+.hints header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 24px;
+}
+
+.hints h2 {
+  flex: 1;
+  font-size: 26px;
+}
+
+.hints ol {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 0;
+  display: grid;
+  gap: 5px;
+  font-size: 18px;
+  font-weight: 560;
+  line-height: 1.25;
+}
+
+.hints li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--faded);
+}
+
+.hints li:last-child {
+  color: var(--ink);
+}
+
+.hints li img {
+  width: 58px;
+  height: 58px;
+  margin: -6px 0 -6px -6px;
+}
+
+.hints .plain {
+  background: #22180d1f;
+}
+
 .result {
   width: 100%;
   max-width: 620px;
@@ -892,26 +1005,302 @@ textarea {
   }
 }
 
+/* ------------------------------------------------------------ level map */
+
+.map {
+  margin: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  padding: calc(12px + var(--safe-t)) 14px calc(16px + var(--safe-b));
+  color: #e6edf4;
+  background: #101820;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.map[open] {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  justify-items: center;
+}
+
+.map > header,
+.hall {
+  width: 100%;
+  max-width: 1040px;
+}
+
+.map > header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.map > header h2 {
+  flex: 1;
+}
+
+.map .total {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.map .total svg {
+  color: var(--signal);
+  font-size: 22px;
+}
+
+/* Each hall is drawn on the sheet that lies on its workbench. */
+.hall {
+  position: relative;
+  padding: 12px 16px 14px;
+  border-radius: 6px;
+  background-size: 22px 22px;
+  outline: 2px solid var(--line);
+  outline-offset: -7px;
+}
+
+.hall-0 {
+  --line: #cfe3f266;
+  background-color: #1b3c59;
+  background-image: linear-gradient(#cfe3f214 1px, #0000 1px), linear-gradient(90deg, #cfe3f214 1px, #0000 1px);
+}
+
+.hall-1 {
+  --line: #dfe8b866;
+  background-color: #1f5142;
+  background-image: linear-gradient(#dfe8b81a 1px, #0000 1px), linear-gradient(90deg, #dfe8b81a 1px, #0000 1px);
+}
+
+.hall-2 {
+  --line: #d9d3ff5c;
+  background-color: #37345a;
+  background-image: linear-gradient(#d9d3ff17 1px, #0000 1px), linear-gradient(90deg, #d9d3ff17 1px, #0000 1px);
+}
+
+.hall h3 {
+  font: 780 25px/1.05 var(--tall);
+}
+
+.hall p {
+  font-size: 16px;
+  color: #dfe7eccc;
+}
+
+.hall ol {
+  position: relative;
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+/* One belt runs under all stations of a hall. */
+.hall ol::before {
+  content: '';
+  position: absolute;
+  top: 24px;
+  left: -16px;
+  right: -16px;
+  height: 28px;
+  border-block: 3px solid #aeb9bf;
+  background: #1c1f22
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='22'%3E%3Cpath d='M6 3l7 8-7 8h6l7-8-7-8z' fill='%23b7954f'/%3E%3C/svg%3E")
+    center / 26px 22px;
+}
+
+.hall li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 5px;
+}
+
+.station {
+  position: relative;
+  width: 68px;
+  height: 76px;
+  border-radius: 12px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 5px;
+  color: var(--ink);
+  background: linear-gradient(#f6e8c6, #dcc794);
+  box-shadow:
+    inset 0 1px 0 #fff9,
+    0 0 0 2px #1b1612,
+    0 5px 10px #0008;
+  transition: transform 0.12s ease-out;
+}
+
+.station:active {
+  transform: scale(0.95);
+}
+
+.station b {
+  display: grid;
+  font: 840 31px/0.85 var(--tall);
+  padding-top: 5px;
+}
+
+.station .pips {
+  font-size: 15px;
+  color: #22180d73;
+}
+
+.station .pips svg[fill='currentColor'] {
+  color: #b87a00;
+}
+
+.station.full {
+  background: linear-gradient(#ffd769, #e3a21a);
+}
+
+.station.full .pips svg[fill='currentColor'] {
+  color: #6b4300;
+}
+
+.station.locked {
+  color: #a7b0b6;
+  background: linear-gradient(#39424a, #272e34);
+  box-shadow:
+    inset 0 1px 0 #ffffff24,
+    0 0 0 2px #1b1612;
+}
+
+.station.locked b {
+  font-size: 24px;
+}
+
+.station.locked .pips {
+  color: #7d878e;
+}
+
+.station[aria-current] {
+  outline: 4px solid #fff;
+  outline-offset: 3px;
+}
+
+.station.denied {
+  animation: no 0.3s;
+}
+
+@keyframes no {
+  25%,
+  75% {
+    transform: translateX(-5px);
+  }
+  50% {
+    transform: translateX(5px);
+  }
+}
+
+/* The new piece of an intro level looks over the edge of its station. */
+.station img {
+  position: absolute;
+  top: -21px;
+  right: -20px;
+  width: 50px;
+  height: 50px;
+  filter: drop-shadow(0 2px 3px #000a);
+}
+
+.station.locked img {
+  filter: brightness(0.5) saturate(0.4) drop-shadow(0 2px 3px #000a);
+}
+
+.hall .label {
+  font-size: 15px;
+  font-weight: 620;
+  line-height: 1.08;
+  text-align: center;
+  text-wrap: balance;
+  padding: 0 2px;
+}
+
+.map .note {
+  text-align: center;
+  color: #b7c2c9;
+}
+
+@media (max-width: 559px) {
+  .hall {
+    padding-inline: 10px;
+  }
+
+  .hall ol::before {
+    inset-inline: -10px;
+    top: 19px;
+  }
+
+  .station {
+    width: 56px;
+    height: 66px;
+  }
+
+  .station b {
+    font-size: 27px;
+  }
+
+  .station .pips {
+    font-size: 13px;
+  }
+
+  .station img {
+    width: 42px;
+    height: 42px;
+    right: -15px;
+    top: -18px;
+  }
+
+  .hall .label {
+    font-size: 13.5px;
+  }
+}
+
 /* ------------------------------------------------------------ laptop: everything in one row */
 
 @media (min-width: 760px) and (min-height: 501px) {
   .hud {
-    grid-template: auto 1fr auto / minmax(0, 1fr);
+    grid-template: auto 1fr auto / auto minmax(0, 1fr) auto;
+    column-gap: 14px;
     padding: calc(14px + var(--safe-t)) 18px calc(16px + var(--safe-b));
   }
 
+  /* Map button, ticket and round buttons share one row and never overlap. */
   .topbar {
+    display: contents;
+  }
+
+  .corner {
+    grid-area: 1 / 3;
+    align-self: center;
+  }
+
+  .level {
     grid-area: 1 / 1;
+    align-self: center;
   }
 
   .ticket {
-    grid-area: 1 / 1;
-    width: 540px;
+    grid-area: 1 / 2;
+    max-width: 540px;
     align-self: start;
   }
 
   .foot {
-    grid-row: 3;
+    grid-area: 3 / 1 / 4 / 4;
   }
 
   .tray {
@@ -945,8 +1334,12 @@ textarea {
   }
 
   /* The result sits beside the board instead of on top of it. */
+  .hints {
+    max-width: 560px;
+  }
+
   .foot:has(.result) {
-    grid-area: 2 / 1 / 4 / 2;
+    grid-area: 2 / 1 / 4 / 4;
     justify-self: end;
     align-self: center;
     width: 340px;
@@ -997,6 +1390,74 @@ textarea {
   }
 }
 
+/* Low laptop windows: the whole verdict has to fit under the ticket. */
+@media (min-width: 760px) and (min-height: 501px) and (max-height: 760px) {
+  .result {
+    max-height: calc(100dvh - 112px);
+    overflow: auto;
+    padding: 10px 16px 14px;
+  }
+
+  .result h2 {
+    font-size: 28px;
+  }
+
+  .stars {
+    margin: 2px 0 6px;
+  }
+
+  .stars .star {
+    font-size: 36px;
+  }
+
+  .stars li {
+    font-size: 15px;
+    line-height: 1.15;
+  }
+
+  .why {
+    font-size: 17px;
+    line-height: 1.2;
+  }
+
+  .idea {
+    margin-top: 6px;
+    padding: 5px 11px;
+    font-size: 15.5px;
+    line-height: 1.2;
+  }
+
+  .compare {
+    margin-top: 5px;
+    font-size: 15px;
+  }
+
+  .compare th,
+  .compare td {
+    padding: 1px 12px;
+  }
+
+  .result .buttons {
+    margin-top: 9px;
+    gap: 7px;
+  }
+
+  .result .buttons button {
+    min-height: 42px;
+  }
+}
+
+@media (min-width: 760px) and (max-width: 1150px) {
+  .many .limit dt {
+    font-size: 0;
+    gap: 0;
+  }
+
+  .many .limit dt svg {
+    font-size: 16px;
+  }
+}
+
 /* ------------------------------------------------------------ phone on its side */
 
 @media (max-height: 500px) and (min-width: 560px) {
@@ -1012,7 +1473,12 @@ textarea {
   }
 
   .level {
-    min-width: 42px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .level b span {
+    display: none;
   }
 
   .level,
@@ -1026,9 +1492,10 @@ textarea {
 
   .ticket {
     grid-area: 1 / 1;
-    width: calc(100% - 238px);
-    max-width: 330px;
-    margin-left: 52px;
+    justify-self: start;
+    width: calc(100% - 256px);
+    max-width: 340px;
+    margin-left: 122px;
     height: 42px;
     padding: 0 8px 4px 14px;
     gap: 7px;
@@ -1040,6 +1507,57 @@ textarea {
   .what small,
   .limit dd svg {
     display: none;
+  }
+
+  /* Two counts leave no room for the limits, and they cannot change during a run. */
+  .many.running .limits {
+    display: none;
+  }
+
+  /* The icon already says what is counted. */
+  .running .what > span {
+    display: none;
+  }
+
+  .hints {
+    padding: 8px 10px 10px;
+  }
+
+  .hints h2 {
+    font-size: 21px;
+  }
+
+  .hints .round {
+    height: 34px;
+    width: 34px;
+  }
+
+  .hints ol {
+    font-size: 15.5px;
+  }
+
+  .hints li img {
+    width: 42px;
+    height: 42px;
+  }
+
+  .many .goods:nth-of-type(n + 3) {
+    margin-left: 0;
+  }
+
+  .compare {
+    font-size: 14px;
+    margin-top: 4px;
+  }
+
+  .compare th,
+  .compare td {
+    padding: 1px 8px;
+  }
+
+  .nudge {
+    font-size: 15px;
+    margin-top: 4px;
   }
 
   .goods {
@@ -1076,6 +1594,25 @@ textarea {
   .foot {
     grid-area: 1 / 2 / 3 / 3;
     align-self: center;
+  }
+
+  /* A verdict has more to say than the controls, so it may be wider. */
+  .foot:has(.result) {
+    justify-self: end;
+    width: 326px;
+  }
+
+  .result .stars li {
+    line-height: 1.12;
+  }
+
+  .result .why,
+  .result .idea {
+    line-height: 1.15;
+  }
+
+  .result .buttons button {
+    min-height: 40px;
   }
 
   .tray {
@@ -1214,8 +1751,8 @@ textarea {
   }
 
   .ticket {
-    padding: 5px 10px 9px 30px;
-    gap: 8px;
+    padding: 5px 9px 9px 29px;
+    gap: 7px;
   }
 
   .goods {
@@ -1229,22 +1766,49 @@ textarea {
   }
 
   .limit {
-    font-size: 15px;
-    gap: 6px;
+    font-size: 14.5px;
+    gap: 4px;
+  }
+
+  .limit dt {
+    gap: 4px;
   }
 
   .limit dd {
-    min-width: 78px;
+    min-width: 74px;
+    gap: 3px;
   }
 
-  /* The run needs the room for the count. The icons still say which is which. */
-  .running .limit dt {
+  /* A count or a second order needs the room. The icons still say which is which. */
+  .running .limit dt,
+  .many .limit dt {
     font-size: 0;
     gap: 0;
   }
 
-  .running .limit dt svg {
+  .running .limit dt svg,
+  .many .limit dt svg {
     font-size: 16px;
+  }
+
+  .many .goods {
+    width: 30px;
+    height: 30px;
+    font-size: 20px;
+  }
+
+  .many .what strong {
+    font-size: 34px;
+  }
+
+  .many .limit dd {
+    min-width: 0;
+  }
+
+  .many .rest small {
+    font-size: 12.5px;
+    white-space: normal;
+    line-height: 1;
   }
 
   .tray {
@@ -1278,6 +1842,30 @@ textarea {
 
   .piece .shot {
     inset: 0 0 19px 14px;
+  }
+
+  /* Four cards: smaller lettering, and the price in the corner. */
+  .pieces:has(.piece:nth-child(4)) {
+    gap: 5px;
+  }
+
+  .pieces:has(.piece:nth-child(4)) .piece {
+    padding: 0 2px 5px;
+  }
+
+  .pieces:has(.piece:nth-child(4)) .name {
+    font-size: 14px;
+    letter-spacing: -0.01em;
+  }
+
+  .pieces:has(.piece:nth-child(4)) .price {
+    font-size: 13px;
+    top: 4px;
+    left: 5px;
+  }
+
+  .pieces:has(.piece:nth-child(4)) .shot {
+    inset: 10px 0 17px 0;
   }
 
   .tool {
@@ -1325,6 +1913,21 @@ textarea {
 
   .buttons {
     margin-top: 10px;
+  }
+
+  .result {
+    max-height: calc(100dvh - 130px);
+    overflow: auto;
+  }
+
+  .compare {
+    margin-top: 6px;
+    font-size: 15px;
+  }
+
+  .compare th,
+  .compare td {
+    padding: 1px 12px;
   }
 }
 

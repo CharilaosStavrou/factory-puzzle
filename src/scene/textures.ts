@@ -25,7 +25,7 @@ const finish = (el: HTMLCanvasElement, color = true) => {
 }
 
 /** Dark, oiled workbench planks with grain, knots and a few scratches. */
-export function woodTexture() {
+export function woodTexture([red, green, blue]: [number, number, number] = [74, 47, 30]) {
   const S = 1024
   const [el, g] = canvas(S, S)
   const r = rng(7)
@@ -34,7 +34,7 @@ export function woodTexture() {
   for (let p = 0; p < planks; p++) {
     const y0 = p * h
     const tone = 0.82 + r() * 0.36
-    g.fillStyle = `rgb(${74 * tone},${47 * tone},${30 * tone})`
+    g.fillStyle = `rgb(${red * tone},${green * tone},${blue * tone})`
     g.fillRect(0, y0, S, h)
     g.save()
     g.beginPath()
@@ -140,6 +140,100 @@ export function blueprintTexture() {
   g.font = '400 15px "Sofia Sans Semi Condensed Variable", sans-serif'
   g.fillText('Scale 1:48', 62, H - 92)
   g.fillText('Sheet 3', 162, H - 92)
+  return finish(el)
+}
+
+/** A green cutting mat with a printed grid, rulers and angle lines. */
+export function cuttingMatTexture() {
+  const [W, H] = [1024, 720]
+  const [el, g] = canvas(W, H)
+  const r = rng(5)
+  g.fillStyle = '#1d4a3c'
+  g.fillRect(0, 0, W, H)
+  const line = (x0: number, y0: number, x1: number, y1: number, alpha: number, width = 1) => {
+    g.strokeStyle = `rgba(214,226,170,${alpha})`
+    g.lineWidth = width
+    g.beginPath()
+    g.moveTo(x0, y0)
+    g.lineTo(x1, y1)
+    g.stroke()
+  }
+  for (let x = 32; x <= W - 32; x += 16) line(x, 32, x, H - 32, (x - 32) % 64 ? 0.1 : 0.34, (x - 32) % 64 ? 1 : 2)
+  for (let y = 32; y <= H - 32; y += 16) line(32, y, W - 32, y, (y - 32) % 64 ? 0.1 : 0.34, (y - 32) % 64 ? 1 : 2)
+  g.strokeStyle = 'rgba(222,232,180,.85)'
+  g.lineWidth = 3
+  g.strokeRect(32, 32, W - 64, H - 64)
+  line(32, H - 32, 32 + (H - 64), 32, 0.5, 2)
+  line(W - 32, H - 32, W - 32 - (H - 64) / 1.732, 32, 0.5, 2)
+  g.fillStyle = 'rgba(222,232,180,.85)'
+  g.font = '600 17px "Sofia Sans Semi Condensed Variable", sans-serif'
+  g.textAlign = 'center'
+  for (let i = 0; i <= 15; i++) g.fillText(String(i), 32 + i * 64, 24)
+  for (let i = 1; i <= 10; i++) g.fillText(String(i), 17, 38 + i * 64)
+  // Years of knife marks.
+  for (let i = 0; i < 90; i++) {
+    const [x, y, a, l] = [r() * W, r() * H, r() * 7, 20 + r() * 130]
+    g.strokeStyle = r() < 0.5 ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.16)'
+    g.lineWidth = 1 + r()
+    g.beginPath()
+    g.moveTo(x, y)
+    g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l)
+    g.stroke()
+  }
+  return finish(el)
+}
+
+/** A control chart from quality testing: measurements between two red limits. */
+export function chartTexture() {
+  const [W, H] = [1024, 720]
+  const [el, g] = canvas(W, H)
+  const r = rng(33)
+  g.fillStyle = '#a9a595'
+  g.fillRect(0, 0, W, H)
+  g.lineWidth = 1
+  for (let x = 0; x <= W; x += 16) {
+    g.fillStyle = x % 80 ? 'rgba(70,90,150,.16)' : 'rgba(70,90,150,.4)'
+    g.fillRect(x, 0, x % 80 ? 1 : 2, H)
+  }
+  for (let y = 0; y <= H; y += 16) {
+    g.fillStyle = y % 80 ? 'rgba(70,90,150,.16)' : 'rgba(70,90,150,.4)'
+    g.fillRect(0, y, W, y % 80 ? 1 : 2)
+  }
+  // Two charts, along the edges that stay visible around the plate.
+  for (const base of [66, H - 66]) {
+    g.lineWidth = 4
+    g.strokeStyle = '#b3271c'
+    g.setLineDash([22, 10])
+    for (const d of [-38, 38]) {
+      g.beginPath()
+      g.moveTo(0, base + d)
+      g.lineTo(W, base + d)
+      g.stroke()
+    }
+    g.setLineDash([])
+    g.strokeStyle = g.fillStyle = '#1d2c54'
+    g.beginPath()
+    const points = Array.from({ length: 33 }, (_, i) => [i * 32, base + (r() + r() - 1) * 40] as const)
+    points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
+    g.stroke()
+    for (const [x, y] of points) {
+      g.beginPath()
+      g.arc(x, y, 7, 0, 7)
+      g.fill()
+    }
+  }
+  for (const x of [66, W - 66]) {
+    for (let i = 0; i < 9; i++) {
+      const w = 20 + 50 * Math.exp(-((i - 4) ** 2) / 5)
+      g.fillStyle = 'rgba(29,44,84,.75)'
+      g.fillRect(x - w / 2, 190 + i * 38, w, 28)
+    }
+  }
+  g.fillStyle = 'rgba(40,34,24,.09)'
+  g.beginPath()
+  g.arc(W * 0.8, H * 0.3, 84, 0, 7)
+  g.arc(W * 0.8, H * 0.3, 74, 0, 7, true)
+  g.fill()
   return finish(el)
 }
 

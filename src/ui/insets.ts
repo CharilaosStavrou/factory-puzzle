@@ -8,6 +8,7 @@ import { useGame } from '../store/game'
  */
 export function useInsets() {
   const mode = useGame((s) => s.mode)
+  const hintsOpen = useGame((s) => s.hintsOpen)
   useEffect(() => {
     const measure = () => {
       const insets = { top: 0, right: 0, bottom: 0, left: 8 }
@@ -29,5 +30,5 @@ export function useInsets() {
       watch.disconnect()
       removeEventListener('resize', measure)
     }
-  }, [mode])
+  }, [mode, hintsOpen])
 }

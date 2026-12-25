@@ -9,16 +9,16 @@ export const SHEET_H = 0.07
 
 export const COPPER = '#f58a42'
 
-const steel: Finish = { color: '#aab2b8', rough: 0.34, metal: 0.95 }
-const chrome: Finish = { color: '#dfe5e8', rough: 0.14, metal: 1 }
-const iron: Finish = { color: '#33393f', rough: 0.55, metal: 0.75 }
-const black: Finish = { color: '#121417', rough: 0.75, metal: 0.1 }
-const brass: Finish = { color: '#d9a441', rough: 0.28, metal: 1 }
-const hazard: Finish = { color: '#f0b323', rough: 0.45, metal: 0.05, wear: 0.4 }
-const bulb: Finish = { color: '#ffc673', rough: 0.4, metal: 0, glow: 2.2 }
-const copper: Finish = { color: COPPER, rough: 0.34, metal: 0.55, wear: 0.4 }
-const seam: Finish = { color: '#8c4a22', rough: 0.5, metal: 0.8 }
-const enamel = (color: string): Finish => ({ color, rough: 0.32, metal: 0.08, wear: 0.65 })
+export const steel: Finish = { color: '#aab2b8', rough: 0.34, metal: 0.95 }
+export const chrome: Finish = { color: '#dfe5e8', rough: 0.14, metal: 1 }
+export const iron: Finish = { color: '#33393f', rough: 0.55, metal: 0.75 }
+export const black: Finish = { color: '#121417', rough: 0.75, metal: 0.1 }
+export const brass: Finish = { color: '#d9a441', rough: 0.28, metal: 1 }
+export const hazard: Finish = { color: '#f0b323', rough: 0.45, metal: 0.05, wear: 0.4 }
+export const bulb: Finish = { color: '#ffc673', rough: 0.4, metal: 0, glow: 2.2 }
+export const copper: Finish = { color: COPPER, rough: 0.34, metal: 0.55, wear: 0.4 }
+export const seam: Finish = { color: '#8c4a22', rough: 0.5, metal: 0.8 }
+export const enamel = (color: string): Finish => ({ color, rough: 0.32, metal: 0.08, wear: 0.65 })
 
 export const RED = '#cf3d22'
 export const GREEN = '#17806f'
@@ -26,8 +26,8 @@ export const CREAM = '#e6d6b4'
 export const GRAPHITE = '#3c444d'
 export const BLUE = '#1457ff'
 
-const HALF = 0.31
-const once = <T>(make: () => T) => {
+export const HALF = 0.31
+export const once = <T>(make: () => T) => {
   let value: T | undefined
   return () => (value ??= make())
 }
@@ -103,28 +103,49 @@ export const beltSpur = once(() => {
 
 // ---------------------------------------------------------------- machines
 
-function plinth(k: Kit, length: number, color: Finish) {
+export function plinth(k: Kit, length: number, color: Finish) {
   const mid = (length - 1) / 2
   k.box([length - 0.03, 0.1, 0.97], iron, [mid, 0.05, 0], 0.03)
   k.box([length - 0.07, 0.11, 0.91], color, [mid, 0.145, 0], 0.035)
 }
 
-function bolts(k: Kit, spots: [number, number, number][]) {
+export function bolts(k: Kit, spots: [number, number, number][]) {
   for (const p of spots) k.cyl(0.024, 0.028, 0.022, brass, p, [0, 0, 0], 6)
 }
 
 /** Yellow and black blocks along x. */
-function stripes(k: Kit, length: number, at: [number, number, number], h: number, d: number) {
+export function stripes(k: Kit, length: number, at: [number, number, number], h: number, d: number, light = hazard, deep = black) {
   const n = Math.round(length / 0.09)
   const w = length / n
   for (let i = 0; i < n; i++) {
-    k.box([w * 1.01, h, d], i % 2 ? black : hazard, [at[0] - length / 2 + w * (i + 0.5), at[1], at[2]], 0.004)
+    k.box([w * 1.01, h, d], i % 2 ? deep : light, [at[0] - length / 2 + w * (i + 0.5), at[1], at[2]], 0.004)
   }
 }
 
-export const pressBody = once(() => {
-  const red = enamel(RED)
+export const pressBody = once(() => press(enamel(RED)))
+/** The same press after thirty years: faded, rusty and patched. */
+export const pressOld = once(() => press({ ...enamel('#8d5a44'), rough: 0.62, wear: 1 }, true))
+
+function press(red: Finish, old = false) {
   const k = new Kit()
+  if (old) {
+    const rust: Finish = { color: '#7a3a17', rough: 0.95, metal: 0.1 }
+    for (const [x, z, w, a] of [
+      [0.2, 0.504, 0.2, 0.3],
+      [-0.28, 0.504, 0.13, -0.5],
+      [-0.1, -0.504, 0.24, 0.2],
+    ]) {
+      k.box([w, 0.1, 0.012], rust, [x, 1.15, z], 0.004, [0, 0, a])
+    }
+    // A plate that was meant to be a quick fix.
+    k.box([0.3, 0.012, 0.22], steel, [0.26, 1.258, -0.24], 0.004, [0, 0.35, 0])
+    for (const [x, z] of [
+      [0.16, -0.28],
+      [0.36, -0.2],
+    ]) {
+      k.cyl(0.02, 0.02, 0.02, brass, [x, 1.27, z], [0, 0, 0], 6)
+    }
+  }
   plinth(k, 1, red)
   for (const z of [-0.41, 0.41]) {
     k.box([0.96, 0.16, 0.1], red, [0, 0.27, z], 0.03)
@@ -199,7 +220,7 @@ export const pressBody = once(() => {
     [-0.38, 1.26, -0.42],
   ])
   return k.build()
-})
+}
 
 /** Origin at the striking face, so its height is the height of the part under it. */
 export const pressRam = once(() => {
@@ -388,18 +409,40 @@ export const sourceStock = {
   }),
 }
 
-export const dockBody = once(() => {
-  const gray = enamel(GRAPHITE)
+export const dockBody = once(() => hatch(enamel(GRAPHITE), hazard, black))
+
+const chalk: Finish = { color: '#e9e4d8', rough: 0.5, metal: 0.05, wear: 0.3 }
+/** The scrap bin: the same hatch, but striped red and white and half full of broken parts. */
+export const binBody = once(() => {
   const k = new Kit()
+  const bits: [number, number, number, number][] = [
+    [-0.12, -0.1, 0.3, 0.4],
+    [0.14, 0.08, 0.24, 1.1],
+    [-0.05, 0.16, 0.2, 2],
+    [0.12, -0.14, 0.22, 0.1],
+    [-0.17, 0.05, 0.18, 1.6],
+    [0.02, -0.02, 0.26, 0.8],
+  ]
+  bits.forEach(([x, z, w, a], i) =>
+    k.box([w, 0.05, w * 0.7], i % 3 === 1 ? { ...copper, color: '#8a5a3c' } : copper, [x, 0.14 + i * 0.012, z], 0.01, [
+      0.3 * Math.sin(i * 2),
+      a,
+      0.35 * Math.cos(i * 3),
+    ]),
+  )
+  return hatch(enamel('#6b2f22'), chalk, enamel(RED), k)
+})
+
+function hatch(gray: Finish, light: Finish, deep: Finish, k = new Kit()) {
   k.box([0.97, 0.1, 0.97], iron, [0, 0.05, 0], 0.03)
   // A frame around the hatch, so parts visibly drop below the floor.
   for (const s of [-1, 1]) {
     k.box([0.94, 0.19, 0.17], gray, [0, 0.195, s * 0.385], 0.03)
     k.box([0.17, 0.19, 0.62], gray, [s * 0.385, 0.195, 0], 0.03)
-    stripes(k, 0.6, [0, 0.292, s * 0.335], 0.012, 0.06)
+    stripes(k, 0.6, [0, 0.292, s * 0.335], 0.012, 0.06, light, deep)
   }
   for (const s of [-1, 1]) {
-    for (let i = 0; i < 7; i++) k.box([0.06, 0.012, 0.087], i % 2 ? black : hazard, [s * 0.335, 0.292, -0.26 + i * 0.0867], 0.004)
+    for (let i = 0; i < 7; i++) k.box([0.06, 0.012, 0.087], i % 2 ? deep : light, [s * 0.335, 0.292, -0.26 + i * 0.0867], 0.004)
   }
   k.box([0.6, 0.02, 0.6], { ...black, rough: 1 }, [0, 0.105, 0], 0.002)
   for (const x of [-0.42, 0.42]) {
@@ -413,16 +456,16 @@ export const dockBody = once(() => {
           [0.045, 0.155],
           [0, 0.165],
         ],
-        hazard,
+        light,
         [x, 0.3, z],
         [0, 0, 0],
         18,
       )
-      k.cyl(0.0615, 0.0615, 0.035, black, [x, 0.375, z], [0, 0, 0], 18)
+      k.cyl(0.0615, 0.0615, 0.035, deep, [x, 0.375, z], [0, 0, 0], 18)
     }
   }
   return k.build()
-})
+}
 
 /** The counter board behind the dock. Turned toward the camera. */
 export const dockSign = once(() => {

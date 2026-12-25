@@ -1,11 +1,12 @@
-import { CATALOG } from './catalog'
+import { CATALOG, MACHINES, TICKS } from './catalog'
 import { ahead, areaOf, cellsOf, costOf, indexCells, inside } from './grid'
-import { busyShare, runToEnd, type Sim, type Station } from './sim'
-import type { Level, Piece, Star } from './types'
+import { busyShare, createSim, hasWayOut, isDone, step, STUCK_AFTER, type Sim, type Station } from './sim'
+import type { Level, PartKind, Piece, Star } from './types'
 
 export interface Report {
-  status: 'met' | 'short' | 'stuck'
-  delivered: number
+  status: 'met' | 'short' | 'stuck' | 'spoiled'
+  /** Accepted parts for each dock. */
+  delivered: number[]
   cost: number
   area: number
   stars: Record<Star, boolean>
@@ -13,6 +14,8 @@ export interface Report {
   sentence: string
   /** Pieces the sentence is about, so the board can point at them. */
   focus: number[]
+  /** The kind of trouble, shown as an icon above those pieces. */
+  icon: 'slow' | 'stop' | 'wrong'
 }
 
 /** The budget and floor stars only count on a run that meets the order. */
@@ -21,17 +24,42 @@ export function makeReport(sim: Sim, placed: Piece[]): Report {
   const met = sim.status === 'met'
   const cost = costOf(placed)
   const area = areaOf(placed)
+  const told = explain(sim)
+  const busyAll = told.focus.length > 0 && told.focus.every((id) => busyShare(sim.stations.find((s) => s.piece.id === id)!) >= 0.9)
   return {
     status: sim.status as Report['status'],
-    delivered: sim.delivered,
+    delivered: [...sim.delivered],
     cost,
     area,
     stars: { order: met, budget: met && cost <= level.budget, area: met && area <= level.area },
-    ...explain(sim),
+    ...told,
+    icon: sim.rejected.length ? 'wrong' : busyAll ? 'slow' : 'stop',
   }
 }
 
-export const judge = (level: Level, placed: Piece[]) => makeReport(runToEnd(level, placed), placed)
+export interface Forecast {
+  report: Report
+  /** The step at which a failing run has shown enough to be told, or null for a run that succeeds. */
+  tellAt: number | null
+}
+
+/** Seconds after the first delivery that show the queue and the glow before the verdict comes. */
+const SHOW = 5 * TICKS
+
+/**
+ * Runs the whole minute at once. The line is deterministic, so this is not a guess: a run that fails
+ * here fails on the floor too, and the player does not have to wait for it.
+ */
+export function forecast(level: Level, placed: Piece[]): Forecast {
+  const sim = createSim(level, placed)
+  while (sim.status === 'running') step(sim)
+  const report = makeReport(sim, placed)
+  if (sim.status === 'met') return { report, tellAt: null }
+  const seen = sim.status === 'short' ? sim.clockStart! + SHOW : sim.status === 'stuck' ? sim.tick - STUCK_AFTER + TICKS : sim.tick
+  return { report, tellAt: Math.min(sim.tick, seen) }
+}
+
+export const judge = (level: Level, placed: Piece[]) => forecast(level, placed).report
 
 const percent = (x: number) => `${Math.round(x * 100)}%`
 const COUNT = ['no', 'one', 'both', 'all three', 'all four', 'all five', 'all six']
@@ -40,23 +68,28 @@ const group = (list: Station[]) => {
   const { name, plural } = CATALOG[list[0].piece.type]
   return list.length === 1 ? `the ${name}` : `${COUNT[list.length] ?? `all ${list.length}`} ${plural}`
 }
-const was = (list: Station[]) => (list.length === 1 ? 'was' : 'were')
+const was = (n: number) => (n === 1 ? 'was' : 'were')
+
+/** For example "blue boxes" or "a plain crate". */
+export function describe(p: PartKind, many = true) {
+  const color =
+    p.shape === 'crate' && p.paint !== p.lid ? (p.lid === 'blue' ? 'blue-lidded' : 'half blue') : p.paint === 'none' ? 'plain' : p.paint
+  const word = many ? { sheet: 'sheets', box: 'boxes', crate: 'crates' }[p.shape] : p.shape
+  return `${many ? '' : 'a '}${color} ${word}`
+}
+
+const idsOf = (list: Station[]) => list.map((s) => s.piece.id)
 
 export function explain(sim: Sim): { sentence: string; focus: number[] } {
-  if (sim.status === 'stuck') return explainStuck(sim)
-
-  const wrong = sim.rejected.reduce((n, r) => n + r.count, 0)
-  if (sim.status !== 'met' && wrong > 0) {
-    const worst = [...sim.rejected].sort((a, b) => b.count - a.count)[0]
-    const need = sim.level.order
-    const missing = [worst.part.shape !== need.shape && 'pressed', worst.part.paint !== need.paint && `painted ${need.paint}`].filter(
-      Boolean,
-    )
+  if (sim.status === 'spoiled') {
+    const bad = sim.rejected.find((r) => r.part.cracked)!
     return {
-      sentence: `The dock turned away ${wrong} ${wrong === 1 ? 'part' : 'parts'} that ${wrong === 1 ? 'was' : 'were'} never ${missing.join(' or ')}.`,
-      focus: sim.stations.filter((s) => s.piece.type === 'dock').map((s) => s.piece.id),
+      sentence: `A cracked ${bad.part.shape} reached the dock, and the customer sent everything back.`,
+      focus: docksOf(sim, bad.dock),
     }
   }
+  if (sim.status === 'stuck') return explainStuck(sim)
+  if (sim.status !== 'met' && sim.rejected.length) return explainRejects(sim)
 
   const stuck = sim.status === 'short' && deadEnd(sim)
   if (stuck && feedsFromMachine(sim, stuck)) return explainDeadEnd(sim, stuck)
@@ -64,30 +97,49 @@ export function explain(sim: Sim): { sentence: string; focus: number[] } {
   const machines = groupMachines(sim)
   if (machines.length === 0) return { sentence: 'The source set the pace of the whole line.', focus: [] }
   const [top, ...rest] = machines
-  const focus = top.list.map((s) => s.piece.id)
-  const start = `${cap(group(top.list))} ${was(top.list)} busy ${percent(top.share)} of the time`
+  const focus = idsOf(top.list)
+  const n = top.list.length
+  const start = `${cap(group(top.list))} ${was(n)} busy ${percent(top.share)} of the time`
   if (top.share < 0.9) {
-    const idle = top.list.reduce((n, s) => n + s.idle - s.blocked, 0) >= 0
+    const idle = top.list.reduce((sum, s) => sum + s.idle - s.blocked, 0) >= 0
     return { sentence: `${start} and ${idle ? 'waited for parts' : 'could not hand parts on'} the rest.`, focus }
   }
-  const lazy = rest.at(-1)
+  // Only machines that cost real money are worth pointing at for being idle.
+  const lazy = rest.filter((g) => CATALOG[g.list[0].piece.type].price >= 150).at(-1)
   if (lazy && lazy.share < 0.75) {
     return { sentence: `${start}, while ${group(lazy.list)} worked only ${percent(lazy.share)} of it.`, focus }
   }
   if (sim.status === 'met') {
-    return {
-      sentence: rest.length ? `${start}, and no machine stood around waiting.` : `${start}, and that was just fast enough.`,
-      focus,
-    }
+    return { sentence: rest.length ? `${start}, and no machine stood around waiting.` : `${start}, and that was just fast enough.`, focus }
   }
-  return { sentence: `${start}, so parts piled up in front of ${top.list.length === 1 ? 'it' : 'them'}.`, focus }
+  return { sentence: `${start}, so parts piled up in front of ${n === 1 ? 'it' : 'them'}.`, focus }
+}
+
+const docksOf = (sim: Sim, slot: number) => idsOf(sim.stations.filter((s) => s.piece.type === 'dock' && (s.piece.slot ?? 0) === slot))
+
+function explainRejects(sim: Sim) {
+  const worst = [...sim.rejected].sort((a, b) => b.count - a.count)[0]
+  const { wants } = sim.level.docks[worst.dock]
+  const n = sim.rejected.filter((r) => r.dock === worst.dock).reduce((sum, r) => sum + r.count, 0)
+  const focus = docksOf(sim, worst.dock)
+  const { part } = worst
+  // Name the missing step if there is one. Otherwise the part simply went to the wrong place.
+  const missing: string[] = []
+  if (wants.shape !== 'sheet' && part.shape === 'sheet') missing.push('pressed')
+  if (wants.shape === 'crate' && part.shape !== 'crate') missing.push('given a lid')
+  if (wants.paint === 'blue' && part.paint === 'none') missing.push('painted blue')
+  const misplaced = (wants.paint === 'none' && part.paint === 'blue') || (part.shape === 'crate' && wants.shape !== 'crate')
+  if (!missing.length || misplaced || sim.level.docks.length > 1) {
+    return { sentence: `The dock for ${describe(wants)} turned away ${n} ${n === 1 ? 'part' : 'parts'}, mostly ${describe(part)}.`, focus }
+  }
+  return { sentence: `The dock turned away ${n} ${n === 1 ? 'part' : 'parts'} that ${was(n)} never ${missing.join(' or ')}.`, focus }
 }
 
 /** Machine types that saw parts, busiest first. */
 function groupMachines(sim: Sim) {
   const groups = new Map<string, Station[]>()
   for (const s of sim.stations) {
-    if (!s.started || !['press', 'painter'].includes(s.piece.type)) continue
+    if (!s.started || !MACHINES.includes(s.piece.type)) continue
     groups.set(s.piece.type, [...(groups.get(s.piece.type) ?? []), s])
   }
   return [...groups.values()]
@@ -96,39 +148,56 @@ function groupMachines(sim: Sim) {
 }
 
 function explainStuck(sim: Sim) {
-  const source = sim.stations.find((s) => s.piece.type === 'source')!
-  if (source.exits.length === 0) {
-    return { sentence: 'Nothing left the source, because no belt starts next to it.', focus: [source.piece.id] }
-  }
+  const cutOff = sim.stations.filter((s) => s.piece.type === 'source' && s.exits.length === 0)
+  if (cutOff.length) return { sentence: 'Nothing left the source, because no belt starts next to it.', focus: idsOf(cutOff) }
   const end = deadEnd(sim)
-  if (!end) return { sentence: 'Parts went round in a circle and never reached the dock.', focus: [] }
-  return explainDeadEnd(sim, end)
+  if (end) return explainDeadEnd(sim, end)
+  const waiting = sim.stations.find((s) => s.piece.type === 'assembler' && s.part?.shape !== 'crate' && !!s.part !== !!s.lid)
+  if (waiting) {
+    const [has, needs] = waiting.part ? ['box', 'sheet'] : ['sheet', 'box']
+    const jam = waiting.givers.some((g) => isDone(sim.stations[g]) && sim.stations[g].part!.shape !== needs)
+    return {
+      sentence: jam
+        ? `The assembler needs a ${needs}, but the next part in line is another ${has}.`
+        : `The assembler has a ${has} and waits for a ${needs} that never comes.`,
+      focus: [waiting.piece.id],
+    }
+  }
+  return { sentence: 'Parts went round in a circle and never reached the dock.', focus: [] }
 }
 
 /** A station that holds a finished part and has nowhere to put it. */
-const deadEnd = (sim: Sim) => sim.stations.find((s) => s.part && s.t >= s.cycle && s.exits.length === 0 && s.piece.type !== 'dock')
+const deadEnd = (sim: Sim) => sim.stations.find((s) => isDone(s) && !hasWayOut(sim, s) && !['dock', 'bin'].includes(s.piece.type))
 
 /** Whether a machine sits on this branch. A stray belt beside the source does not slow anything. */
 function feedsFromMachine(sim: Sim, s: Station, seen = new Set<Station>()): boolean {
   if (seen.has(s)) return false
   seen.add(s)
-  if (s.piece.type === 'press' || s.piece.type === 'painter') return true
-  return s.givers.some((g) => feedsFromMachine(sim, sim.stations[g], seen))
+  return MACHINES.includes(s.piece.type) || s.givers.some((g) => feedsFromMachine(sim, sim.stations[g], seen))
 }
 
 function explainDeadEnd(sim: Sim, end: Station) {
   const at = indexCells(sim.stations.map((s) => s.piece))
   const { piece } = end
+  const focus = [piece.id]
+  const { name } = CATALOG[piece.type]
+  if (piece.type === 'scanner' && end.part!.cracked)
+    return { sentence: 'The scanner found a cracked part, but nothing at its side takes it away.', focus }
+  if (piece.type === 'sorter' && end.exits.some((e) => e.way === 'front'))
+    return { sentence: 'The sorter wants to turn a part off, but its side leads nowhere.', focus }
+  if (piece.type === 'arm') return { sentence: 'The robot arm holds a part and has nowhere to put it.', focus }
   const cell = ahead(cellsOf(piece).at(-1)!, piece.rot)
   const front = at(cell)
-  const name = CATALOG[piece.type].name
-  const focus = [piece.id]
   if (front?.type === 'belt') return { sentence: `Parts stopped where this ${name} meets a belt head-on.`, focus }
+  if (front?.type === 'arm')
+    return { sentence: `Parts stopped at the robot arm, because it does not reach this ${name}.`, focus: [front.id] }
   if (front && front.type !== 'source') {
-    const next = CATALOG[front.type].name
-    return { sentence: `Parts stopped at the ${next}, because they can only enter it from behind.`, focus: [front.id] }
+    const way = front.type === 'assembler' ? 'they cannot enter it from the front' : 'they can only enter it from behind'
+    return { sentence: `Parts stopped at the ${CATALOG[front.type].name}, because ${way}.`, focus: [front.id] }
   }
   if (!inside(sim.level.board, cell)) return { sentence: `Parts stopped at the edge of the floor after this ${name}.`, focus }
+  if (sim.level.aisles.some((a) => a.x === cell.x && a.z === cell.z))
+    return { sentence: `Parts stopped at the aisle after this ${name}.`, focus }
   return { sentence: `Parts stopped here, because this ${name} leads nowhere.`, focus }
 }
 
@@ -138,7 +207,7 @@ function explainDeadEnd(sim: Sim, end: Station) {
  */
 export function slowest(sim: Sim): number[] {
   return sim.stations.flatMap((s, i) => {
-    if (s.piece.type !== 'press' && s.piece.type !== 'painter') return []
+    if (!MACHINES.includes(s.piece.type)) return []
     if (s.busy + s.idle + s.blocked < s.cycle * 1.5 || busyShare(s) < 0.9) return []
     const queue = s.givers.some((g) => {
       const { busy, blocked, idle } = sim.stations[g]

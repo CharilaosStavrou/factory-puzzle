@@ -13,15 +13,37 @@ export interface Spec {
   cycle: number
 }
 
+const spec = (name: string, price: number, seconds: number, length = 1, plural = `${name}s`): Spec => ({
+  name,
+  plural,
+  price,
+  length,
+  cycle: seconds * TICKS,
+})
+
 export const CATALOG: Record<PieceType, Spec> = {
-  source: { name: 'source', plural: 'sources', price: 0, length: 1, cycle: 2 * TICKS },
-  belt: { name: 'belt', plural: 'belts', price: 10, length: 1, cycle: TICKS },
-  press: { name: 'press', plural: 'presses', price: 150, length: 1, cycle: 2.5 * TICKS },
-  painter: { name: 'painter', plural: 'painters', price: 200, length: 2, cycle: 5 * TICKS },
-  dock: { name: 'dock', plural: 'docks', price: 0, length: 1, cycle: TICKS / 2 },
+  source: spec('source', 0, 2),
+  dock: spec('dock', 0, 0.5),
+  bin: spec('scrap bin', 0, 0.5),
+  belt: spec('belt', 10, 1),
+  press: spec('press', 150, 2.5, 1, 'presses'),
+  painter: spec('painter', 200, 5, 2),
+  arm: spec('robot arm', 50, 2),
+  buffer: spec('buffer', 60, 1),
+  assembler: spec('assembler', 180, 3),
+  scanner: spec('scanner', 120, 2),
+  sorter: spec('sorter', 80, 1),
 }
+
+/** Parts a buffer holds. Everything else holds one. */
+export const BUFFER_SIZE = 6
 
 /** Fraction of the press cycle at which the ram lands. */
 export const PRESS_HIT = 0.5
 /** Fraction of the painter cycle at which the middle of the part passes the spray. */
 export const PAINT_AT = 0.5
+/** Fraction of the assembler cycle at which the lid meets the box. */
+export const JOIN_AT = 0.55
+
+/** Machines that work on parts and can be the slowest step. */
+export const MACHINES: PieceType[] = ['press', 'painter', 'arm', 'assembler', 'scanner', 'sorter']

@@ -1,9 +1,11 @@
 import { useSyncExternalStore } from 'react'
 import * as THREE from 'three'
 import { kitMaterial, beltMaterial } from '../scene/kit'
+import * as X from '../scene/machines'
 import * as M from '../scene/models'
+import type { PieceType } from '../sim/types'
 
-type Thumbs = Partial<Record<'belt' | 'press' | 'painter', string>>
+type Thumbs = Partial<Record<PieceType, string>>
 let thumbs: Thumbs = {}
 const listeners = new Set<() => void>()
 
@@ -47,14 +49,34 @@ export function shootThumbs(gl: THREE.WebGLRenderer, environment: THREE.Texture 
     g.setAttribute(
       'iScroll',
       new THREE.BufferAttribute(
-        new Float32Array(n * 2).map((_, i) => (i % 2 ? 1 : 0)),
-        2,
+        new Float32Array(n * 4).map((_, i) => (i % 4 === 1 ? 1 : 0)),
+        4,
       ),
     )
     const mesh = new THREE.Mesh(g, belt)
     mesh.position.x = x
     return mesh
   }
+  const link = (x: number, y: number, angle: number, length: number) => {
+    const mesh = solid(X.armLink(), x, y)
+    mesh.rotation.set(0, 0, angle)
+    mesh.scale.x = length
+    return mesh
+  }
+  const arm = () => [
+    solid(X.armBase()),
+    solid(X.armTurret()),
+    link(0, X.SHOULDER, 1.25, 0.66),
+    solid(X.armJoint(), 0.21, 1.13),
+    link(0.21, 1.13, -0.62, 0.6),
+    solid(X.armGrip(), 0.7, 0.6),
+  ]
+  const shelf = () =>
+    [0, 1, 2, 3].map((i) => {
+      const box = solid(M.box(), i % 2 ? -0.2 : 0.2, M.BELT_Y + Math.floor(i / 2) * X.SHELF)
+      box.scale.setScalar(0.72)
+      return box
+    })
   const shots: [keyof Thumbs, THREE.Object3D[], number, number, number][] = [
     [
       'belt',
@@ -65,6 +87,17 @@ export function shootThumbs(gl: THREE.WebGLRenderer, environment: THREE.Texture 
     ],
     ['press', [rubber(), solid(M.pressBody()), solid(M.pressRam(), 0, 0.78)], 0, 0.72, 4.9],
     ['painter', [rubber(), rubber(1), solid(M.painterBody())], 0.5, 0.6, 6],
+    ['arm', arm(), 0.12, 0.62, 5],
+    ['buffer', [solid(X.bufferBody()), ...shelf()], 0, 0.7, 4.9],
+    [
+      'assembler',
+      [solid(X.assemblerBody()), solid(X.assemblerHead(), 0, 0.88), solid(M.box(), 0, M.BELT_Y), solid(M.sheet(), 0, 0.81)],
+      0,
+      0.66,
+      4.8,
+    ],
+    ['scanner', [rubber(), solid(X.scannerBody()), solid(X.scannerBeam(), 0.12, M.BELT_Y)], 0, 0.6, 4.7],
+    ['sorter', [solid(X.sorterBody()), solid(X.sorterTable())], 0, 0.5, 4.3],
   ]
 
   const viewport = gl.getViewport(new THREE.Vector4())

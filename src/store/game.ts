@@ -3,11 +3,11 @@ import { LEVELS, STRESS, STRESS_PIECES } from '../levels/levels'
 import { extendPath, layBelts } from '../sim/draw'
 import { ahead, cellsOf, isFixed, opposite, pieceAt, placeProblem, suggestRot, turn } from '../sim/grid'
 import type { Report } from '../sim/report'
-import { STARS, type Cell, type Dir, type Level, type Piece, type PieceType, type Star } from '../sim/types'
+import { STARS, type Cell, type Dir, type Level, type Piece, type PieceType } from '../sim/types'
+import { load, restore, store, write, type Best, type Stars, type Stored } from './save'
 
-export type Tool = Exclude<PieceType, 'source' | 'dock'> | 'erase'
+export type Tool = PieceType | 'erase'
 export type Mode = 'build' | 'run' | 'result'
-export type Stars = Record<Star, boolean>
 export type Quality = 'high' | 'medium' | 'low'
 
 /** A piece that follows the pointer and is not on the floor yet. */
@@ -34,6 +34,8 @@ export interface GameState {
   mode: Mode
   tool: Tool | null
   selected: number | null
+  /** Set when the player tapped the selected piece. From then on, dragging it always moves it. */
+  tapped: boolean
   ghost: Ghost | null
   /** The belts being drawn right now, already merged into the line. */
   draft: { path: Cell[]; pieces: Piece[] } | null
@@ -42,18 +44,27 @@ export interface GameState {
   rotLocked: boolean
   speed: number
   report: Report | null
-  /** Runs finished on this level, so the guide knows what the player has seen. */
-  runs: number
+  /** Runs on this level that missed the star its idea is about. After two, the game offers help. */
+  tries: number
+  /** Pieces the last verdict was about. They stay marked until the line is changed. */
+  marks: number[]
+  /** How many of the three hint steps are open. */
+  hints: number
+  hintsOpen: boolean
   stars: Record<string, Stars>
+  /** The player's lowest price and smallest floor per level, on runs that met the order. */
+  best: Record<string, Best>
   cue: Cue | null
-  live: { delivered: number; seconds: number | null }
+  live: { delivered: number[]; seconds: number | null }
   muted: boolean
   qualitySetting: 'auto' | Quality
   quality: Quality
   /** Last resort on very slow devices: low quality at a reduced resolution. */
   coarse: boolean
-  panel: 'settings' | 'credits' | 'perf' | null
+  panel: 'map' | 'settings' | 'credits' | 'perf' | null
 }
+
+export type { Best, Stars } from './save'
 
 export const NO_STARS: Stars = { order: false, budget: false, area: false }
 export const SPEEDS = [1, 3, 8]
@@ -66,16 +77,21 @@ const initial: GameState = {
   mode: 'build',
   tool: null,
   selected: null,
+  tapped: false,
   ghost: null,
   draft: null,
   lastRot: 0,
   rotLocked: false,
   speed: 3,
   report: null,
-  runs: 0,
+  tries: 0,
+  marks: [],
+  hints: 0,
+  hintsOpen: false,
   stars: {},
+  best: {},
   cue: null,
-  live: { delivered: 0, seconds: null },
+  live: { delivered: [], seconds: null },
   muted: false,
   qualitySetting: 'auto',
   quality: 'high',
@@ -83,8 +99,57 @@ const initial: GameState = {
   panel: null,
 }
 
-export const useGame = create<GameState>(() => initial)
+let nextId = 1
+/** Unfinished layouts of all levels, also of levels this version does not know. */
+const layouts: Record<string, Stored[]> = {}
+
+/** The line the player left on a level. */
+function kept(levelIndex: number): Piece[] {
+  const level = LEVELS[levelIndex]
+  const pieces = level ? restore(level, layouts[level.id], nextId) : []
+  nextId += pieces.length
+  return pieces
+}
+
+function fromSave(): GameState {
+  const saved = load()
+  Object.assign(layouts, saved.layouts)
+  const levelIndex = Math.max(
+    0,
+    LEVELS.findIndex((l) => l.id === saved.last),
+  )
+  const setting = (['high', 'medium', 'low'] as const).find((q) => q === saved.quality)
+  return {
+    ...initial,
+    levelIndex,
+    pieces: kept(levelIndex),
+    stars: saved.stars,
+    best: saved.best,
+    muted: saved.muted,
+    speed: SPEEDS.includes(saved.speed ?? 0) ? saved.speed! : initial.speed,
+    ...(setting && { qualitySetting: setting, quality: setting }),
+  }
+}
+
+export const useGame = create<GameState>(fromSave)
 const { getState: get, setState: set } = useGame
+
+useGame.subscribe((s, prev) => {
+  if (s.levelIndex < 0) return
+  if (
+    ['pieces', 'stars', 'best', 'levelIndex', 'muted', 'speed', 'qualitySetting'].every(
+      (k) => s[k as keyof GameState] === prev[k as keyof GameState],
+    )
+  )
+    return
+  const { id } = levelOf(s)
+  layouts[id] = store(s.pieces)
+  write({ stars: s.stars, best: s.best, layouts, last: id, muted: s.muted, speed: s.speed, quality: s.qualitySetting })
+})
+
+/** One level may be left for later: the next one opens as long as no more than one before it is unsolved. */
+export const isOpen = (stars: Record<string, Stars>, index: number) =>
+  index <= LEVELS.filter((l) => stars[l.id]?.order).length + 1 || !!stars[LEVELS[index]?.id]?.order
 
 /** Index -1 is the packed floor of the performance test. */
 export const levelOf = (s: Pick<GameState, 'levelIndex'>): Level => LEVELS[s.levelIndex] ?? STRESS
@@ -95,20 +160,19 @@ let cueCount = 0
 type CueBody = Cue extends infer C ? (C extends Cue ? Omit<C, 'n'> : never) : never
 const cue = (c: CueBody) => set({ cue: { ...c, n: ++cueCount } as Cue })
 
-let nextId = 1
 const fixedAnd = (pieces: Piece[]) => [...levelOf(get()).fixed, ...pieces]
 
 /** Every change to the line goes through here, so undo always works. */
 function commit(pieces: Piece[]) {
   const s = get()
   if (pieces === s.pieces) return
-  set({ pieces, past: [...s.past, s.pieces], future: [], draft: null, ghost: null })
+  set({ pieces, past: [...s.past, s.pieces], future: [], draft: null, ghost: null, marks: [] })
 }
 
 export const actions = {
   openLevel(levelIndex: number) {
-    const { stars, muted, quality, qualitySetting, coarse, speed } = get()
-    set({ ...initial, levelIndex, stars, muted, quality, qualitySetting, coarse, speed })
+    const { stars, best, muted, quality, qualitySetting, coarse, speed } = get()
+    set({ ...initial, levelIndex, pieces: kept(levelIndex), stars, best, muted, quality, qualitySetting, coarse, speed })
   },
 
   /** Opens the packed floor and runs it. Returns a function that puts everything back. */
@@ -141,19 +205,22 @@ export const actions = {
 
   select(id: number | null) {
     if (get().selected === id) return
-    set({ selected: id })
+    set({ selected: id, tapped: id !== null })
     if (id !== null) cue({ kind: 'pick', ids: [id] })
   },
 
-  /** Shows the piece that would be placed if the pointer were released over `cell`. */
-  aim(cell: Cell | null) {
+  /**
+   * Shows the piece that would be placed if the pointer were released over `cell`. On the floor, belts
+   * are drawn instead, so only a belt pulled out of the tray gets a ghost.
+   */
+  aim(cell: Cell | null, fromTray = false) {
     const s = get()
     const tool = s.tool
-    if (!cell || !tool || tool === 'erase' || tool === 'belt') {
+    if (!cell || !tool || tool === 'erase' || (tool === 'belt' && !fromTray)) {
       if (s.ghost && s.ghost.movingId === undefined) set({ ghost: null })
       return
     }
-    const rot = s.rotLocked ? s.lastRot : suggestRot(fixedAnd(s.pieces), tool, cell, s.lastRot)
+    const rot = s.rotLocked ? s.lastRot : suggestRot(fixedAnd(s.pieces), tool, cell, s.lastRot, levelOf(s).aisles)
     showGhost({ type: tool, ...cell, rot })
   },
 
@@ -174,7 +241,7 @@ export const actions = {
       return true
     }
     commit([...withoutUnder(pieces, piece), piece])
-    set({ tool: null, selected: piece.id, lastRot: rot, rotLocked: false })
+    set({ tool: null, selected: piece.id, tapped: false, lastRot: rot, rotLocked: false })
     cue({ kind: 'place', ids: [piece.id] })
     return true
   },
@@ -198,7 +265,7 @@ export const actions = {
   startBelt(cell: Cell) {
     const s = get()
     const path = [cell]
-    const pieces = layBelts(fixedAnd(s.pieces), path, nextId, s.lastRot).filter((p) => !isFixed(p))
+    const pieces = layBelts(fixedAnd(s.pieces), path, nextId, s.lastRot, levelOf(s).aisles).filter((p) => !isFixed(p))
     set({ draft: { path, pieces: pieces.length === s.pieces.length ? s.pieces : pieces }, selected: null })
     if (pieces.length !== s.pieces.length) cue({ kind: 'draw', length: 1 })
   },
@@ -208,7 +275,7 @@ export const actions = {
     if (!s.draft) return
     const path = extendPath(s.draft.path, cell, levelOf(s).board)
     if (path === s.draft.path || (path.length === s.draft.path.length && path.every((c, i) => c === s.draft!.path[i]))) return
-    const pieces = layBelts(fixedAnd(s.pieces), path, nextId, s.lastRot).filter((p) => !isFixed(p))
+    const pieces = layBelts(fixedAnd(s.pieces), path, nextId, s.lastRot, levelOf(s).aisles).filter((p) => !isFixed(p))
     set({ draft: { path, pieces } })
     cue({ kind: 'draw', length: path.length })
   },
@@ -252,7 +319,7 @@ export const actions = {
       const rot = turn(p.rot, by)
       for (const anchor of cellsOf(p)) {
         const next = { ...p, ...anchor, rot }
-        if (placeProblem(levelOf(get()).board, fixedAnd(pieces), next, p.id)) continue
+        if (placeProblem(levelOf(get()), fixedAnd(pieces), next, p.id)) continue
         commit([...withoutUnder(pieces, next), next])
         set({ lastRot: rot, selected: p.id })
         cue({ kind: 'rotate', ids: [p.id] })
@@ -294,32 +361,63 @@ export const actions = {
   },
 
   play() {
-    set({ mode: 'run', tool: null, selected: null, ghost: null, draft: null, report: null, live: { delivered: 0, seconds: null } })
+    set({
+      mode: 'run',
+      tool: null,
+      selected: null,
+      ghost: null,
+      draft: null,
+      report: null,
+      marks: [],
+      hintsOpen: false,
+      live: { delivered: levelOf(get()).docks.map(() => 0), seconds: null },
+    })
     cue({ kind: 'start' })
   },
 
   stop() {
-    if (get().mode === 'build') return
-    set({ mode: 'build', report: null })
+    const { mode, report } = get()
+    if (mode === 'build') return
+    set({ mode: 'build', report: null, marks: report && report.status !== 'met' ? report.focus : [] })
     cue({ kind: 'stop' })
   },
 
   finish(report: Report) {
     const s = get()
-    const id = levelOf(s).id
+    const { id, ideaAfter } = levelOf(s)
     const had = s.stars[id] ?? NO_STARS
     const stars = Object.fromEntries(STARS.map((k) => [k, had[k] || report.stars[k]])) as Stars
-    set({ mode: 'result', report, runs: s.runs + 1, stars: { ...s.stars, [id]: stars } })
+    const old = s.best[id] ?? { cost: Infinity, area: Infinity }
+    const best = { cost: Math.min(old.cost, report.cost), area: Math.min(old.area, report.area) }
+    set({
+      mode: 'result',
+      report,
+      live: { ...s.live, delivered: report.delivered },
+      tries: stars[ideaAfter] ? 0 : s.tries + 1,
+      stars: { ...s.stars, [id]: stars },
+      best: report.stars.order ? { ...s.best, [id]: best } : s.best,
+    })
+  },
+
+  /** Opens the hints, or shows one step more. */
+  hint(more = false) {
+    const { hints, mode } = get()
+    if (mode !== 'build') actions.stop()
+    set({ hintsOpen: true, hints: Math.min(3, more ? hints + 1 : Math.max(1, hints)) })
+    cue({ kind: 'pick' })
   },
 }
+
+/** The level's idea, offered by itself once two tries have missed it. */
+export const nudgeOf = (s: GameState) => (s.tries >= 2 ? (levelOf(s).nudge ?? null) : null)
 
 /** Moves the ghost, sliding long machines back one tile if that makes them fit. */
 function showGhost(g: Omit<Ghost, 'ok'>) {
   const s = get()
-  const { board } = levelOf(s)
+  const level = levelOf(s)
   const all = fixedAnd(s.pieces)
   const back = { ...g, ...ahead(g, opposite(g.rot)) }
-  let next: Ghost = { ...g, ok: !placeProblem(board, all, g, g.movingId) }
+  let next: Ghost = { ...g, ok: !placeProblem(level, all, g, g.movingId) }
   if (
     !next.ok &&
     cellsOf(g).length > 1 &&
@@ -328,7 +426,7 @@ function showGhost(g: Omit<Ghost, 'ok'>) {
       g,
     )
   ) {
-    if (!placeProblem(board, all, back, g.movingId)) next = { ...back, ok: true }
+    if (!placeProblem(level, all, back, g.movingId)) next = { ...back, ok: true }
   }
   const old = s.ghost
   if (old && old.x === next.x && old.z === next.z && old.rot === next.rot && old.type === next.type && old.ok === next.ok) return

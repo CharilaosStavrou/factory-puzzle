@@ -1,19 +1,18 @@
 import { useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { wakeSound } from '../audio/sound'
 import { trayDrag } from '../scene/input'
-import { CATALOG, TICKS } from '../sim/catalog'
-import type { PieceType } from '../sim/types'
-import { actions, levelOf, SPEEDS, useGame, type Tool } from '../store/game'
+import { BUFFER_SIZE, CATALOG, TICKS } from '../sim/catalog'
+import type { Level, PieceType } from '../sim/types'
+import { actions, levelOf, SPEEDS, useGame } from '../store/game'
 import { nextHint } from '../store/guide'
 import { runner } from '../store/runner'
 import { CoinIcon, PlayIcon, RedoIcon, RotateIcon, SkipIcon, StopIcon, TrashIcon, UndoIcon } from './icons'
 import { useThumbs } from './thumbs'
 
-type Piece = Exclude<Tool, 'erase'>
-
 export function Tray() {
   const mode = useGame((s) => s.mode)
-  if (mode === 'result') return null
+  const hintsOpen = useGame((s) => s.hintsOpen)
+  if (mode === 'result' || (hintsOpen && mode === 'build')) return null
   return (
     <section className="tray" aria-label={mode === 'run' ? 'Run controls' : 'Pieces and tools'}>
       <Display />
@@ -25,10 +24,9 @@ export function Tray() {
 
 function StartStop() {
   const running = useGame((s) => s.mode === 'run')
-  const hint = useGame((s) => nextHint(s)?.kind === 'play')
   return (
     <button
-      className={`start ${running ? 'is-stop' : ''} ${hint ? 'hint' : ''}`}
+      className={running ? 'start is-stop' : 'start'}
       aria-label={running ? 'Stop' : 'Play'}
       onClick={() => {
         wakeSound()
@@ -42,7 +40,7 @@ function StartStop() {
 }
 
 function BuildControls() {
-  const tray = useGame((s) => levelOf(s).tray) as Piece[]
+  const tray = useGame((s) => levelOf(s).tray)
   return (
     <>
       <div className="pieces">
@@ -55,7 +53,7 @@ function BuildControls() {
   )
 }
 
-function PieceCard({ type, index }: { type: Piece; index: number }) {
+function PieceCard({ type, index }: { type: PieceType; index: number }) {
   const armed = useGame((s) => s.tool === type)
   const hint = useGame((s) => {
     const h = nextHint(s)
@@ -108,7 +106,7 @@ function PieceCard({ type, index }: { type: Piece; index: number }) {
       }}
     >
       <span className="shot">{image && <img src={image} alt="" draggable={false} />}</span>
-      <span className="name">{name}</span>
+      <span className="name">{name.replace('robot ', '')}</span>
       <span className="price">
         <CoinIcon />
         {price}
@@ -166,28 +164,34 @@ function RunControls() {
 }
 
 const HINTS = {
-  path: 'Drag a belt from here to there',
+  path: 'Drag a belt out of the source',
   cells: 'Tap a glowing tile',
-  tray: 'Pick the glowing machine',
-  play: 'Press start',
+  tray: 'New piece: try it out',
 }
 
-const facts = (type: PieceType) => {
+/** What the piece in hand does, and how long it takes. */
+function facts(type: PieceType, level: Level) {
   const { name, cycle, length } = CATALOG[type]
-  const seconds = cycle / TICKS
-  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
-  return `${name[0].toUpperCase()}${name.slice(1)}: ${plural(seconds, 'second')} per part, ${plural(length, 'tile')}`
+  const time = `${cycle / TICKS} ${cycle === TICKS ? 'second' : 'seconds'}`
+  const text: Partial<Record<PieceType, string>> = {
+    arm: `${time} per part, reaches over an aisle`,
+    buffer: `keeps ${BUFFER_SIZE} parts on one tile`,
+    assembler: `${time}, joins a box and a sheet`,
+    scanner: `${time}, cracked parts leave at the side`,
+    sorter: `${level.sortBy === 'box' ? 'boxes go' : 'blue goes'} straight on, the rest turns`,
+  }
+  return `${name[0].toUpperCase()}${name.slice(1)}: ${text[type] ?? `${time} per part, ${length} ${length === 1 ? 'tile' : 'tiles'}`}`
 }
 
 /** One line of text in a fixed place: the next step, or the facts of the piece in hand. */
 function Display() {
   const text = useGame((s) => {
-    if (s.mode === 'run') return s.live.seconds === null ? 'The minute starts with the first part at the dock' : 'Watch where parts pile up'
+    if (s.mode === 'run') return s.live.seconds === null ? 'The minute starts with the first delivery' : 'Watch where parts pile up'
     if (s.tool === 'erase') return 'Tap a piece to delete it'
     const hint = s.ghost || s.draft ? null : nextHint(s)
-    if (hint) return HINTS[hint.kind]
     const chosen = s.ghost?.type ?? (s.tool || s.pieces.find((p) => p.id === s.selected)?.type)
-    return chosen ? facts(chosen) : 'Drag from the source to draw belts'
+    if (hint && !(chosen && hint.kind === 'tray')) return HINTS[hint.kind]
+    return chosen ? facts(chosen, levelOf(s)) : (levelOf(s).note ?? 'Connect the source to the dock')
   })
   return (
     <p className="display" role="status">

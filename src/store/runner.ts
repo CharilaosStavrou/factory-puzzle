@@ -1,10 +1,12 @@
 import { TICKS } from '../sim/catalog'
-import { makeReport, slowest } from '../sim/report'
+import { forecast, slowest, type Forecast } from '../sim/report'
 import { createSim, step, type Sim, type SimEvent } from '../sim/sim'
 import { actions, levelOf, useGame } from './game'
 
-/** Seconds to enjoy the last box, or to look at the queue, before the result appears. */
-const PAUSE = { met: 1.5, short: 0.7, stuck: 0.7 }
+/** Seconds to enjoy the last box before the result appears. */
+const CHEER = 1.5
+/** The longest a player has to watch a line that cannot make it, in real seconds. */
+export const PATIENCE = 6
 
 type Listener = (events: SimEvent[], sim: Sim) => void
 
@@ -17,6 +19,9 @@ class Runner {
   /** How far the picture is between two steps, 0 to 1. */
   alpha = 0
   hot: number[] = []
+  /** The outcome, known from the first step because the line is deterministic. */
+  private known: Forecast | null = null
+  private watched = 0
   private owed = 0
   private rest = 0
   private listeners = new Set<Listener>()
@@ -28,37 +33,49 @@ class Runner {
 
   start() {
     const s = useGame.getState()
-    this.sim = createSim(levelOf(s), s.pieces)
-    this.owed = this.alpha = 0
+    const level = levelOf(s)
+    this.sim = createSim(level, s.pieces)
+    this.known = forecast(level, s.pieces)
+    this.watched = this.owed = this.alpha = 0
     this.hot = []
   }
 
   clear() {
     this.sim = null
+    this.known = null
     this.hot = []
   }
 
   advance(dt: number) {
-    const { mode, speed } = useGame.getState()
-    const sim = this.sim
-    if (!sim || mode !== 'run') return
+    const { mode, speed, report } = useGame.getState()
+    const { sim, known } = this
+    if (!sim || !known) return
+    // A failed line keeps moving behind the verdict, so the player can still see where it jams.
+    if (mode !== 'run' && !(mode === 'result' && report?.status !== 'met')) return
     if (sim.status === 'running') {
       // After a long pause, such as a hidden tab, carry on instead of racing to catch up.
-      this.owed += Math.min(dt, 0.25) * speed * TICKS
+      const real = Math.min(dt, 0.25)
+      this.watched += real
+      this.owed += real * speed * TICKS
       const events: SimEvent[] = []
       for (; this.owed >= 1 && sim.status === 'running'; this.owed--) events.push(...step(sim))
       this.alpha = sim.status === 'running' ? this.owed : 0
       this.after(sim, events)
-    } else {
-      this.rest -= dt
-      if (this.rest <= 0) actions.finish(makeReport(sim, useGame.getState().pieces))
-    }
+    } else if (known.report.status === 'met') this.rest -= dt
+    // The performance test only needs a busy floor. Its order can never be met.
+    if (mode !== 'run' || useGame.getState().levelIndex < 0) return
+    // Nobody waits for the end of a minute that is already lost.
+    if (known.tellAt !== null) {
+      if (sim.tick >= known.tellAt || this.watched >= PATIENCE) actions.finish(known.report)
+    } else if (sim.status !== 'running' && this.rest <= 0) actions.finish(known.report)
   }
 
   /** Jumps to the end of the run. The result is the same as watching it. */
   skip() {
-    const sim = this.sim
-    if (!sim || sim.status !== 'running') return
+    const { sim, known } = this
+    if (!sim || !known || useGame.getState().mode !== 'run') return
+    if (known.tellAt !== null) return actions.finish(known.report)
+    if (sim.status !== 'running') return
     while (sim.status === 'running') step(sim)
     this.alpha = 0
     this.after(sim, [{ type: 'end', status: sim.status }])
@@ -67,11 +84,12 @@ class Runner {
   private after(sim: Sim, events: SimEvent[]) {
     // A finished order has nothing left to warn about.
     this.hot = sim.status === 'met' ? [] : slowest(sim)
-    if (sim.status !== 'running') this.rest = PAUSE[sim.status]
+    if (sim.status === 'met') this.rest = CHEER
+    const { live, mode } = useGame.getState()
+    if (mode !== 'run') return
     const seconds = sim.clockStart === null ? null : Math.floor((sim.tick - sim.clockStart) / TICKS)
-    const { live } = useGame.getState()
-    if (live.delivered !== sim.delivered || live.seconds !== seconds) {
-      useGame.setState({ live: { delivered: sim.delivered, seconds } })
+    if (live.seconds !== seconds || live.delivered.some((n, i) => n !== sim.delivered[i])) {
+      useGame.setState({ live: { delivered: [...sim.delivered], seconds } })
     }
     if (events.length) for (const fn of this.listeners) fn(events, sim)
   }

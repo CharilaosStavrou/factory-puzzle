@@ -1,5 +1,5 @@
 import { CATALOG } from './catalog'
-import type { Board, Cell, Dir, Piece, PieceType } from './types'
+import type { Board, Cell, Dir, Level, Piece, PieceType } from './types'
 
 export const STEP: Record<Dir, Cell> = {
   0: { x: 1, z: 0 },
@@ -26,84 +26,139 @@ export function cellsOf(p: Pick<Piece, 'type' | 'x' | 'z' | 'rot'>): Cell[] {
 
 export const pieceAt = (pieces: Piece[], c: Cell): Piece | undefined => pieces.find((p) => cellsOf(p).some((q) => same(q, c)))
 
-export const isFixed = (p: Pick<Piece, 'type'>) => p.type === 'source' || p.type === 'dock'
+export const isFixed = (p: Pick<Piece, 'id'>) => p.id < 0
 
-/** Whether `p` lets in a part that crosses into `cell` while travelling in direction `d`. */
+export type Lookup = (c: Cell) => Piece | undefined
+
+/** Index pieces by cell, so lookups do not scan the list. */
+export function indexCells(pieces: Piece[]): Lookup {
+  const map = new Map<string, Piece>()
+  for (const p of pieces) for (const c of cellsOf(p)) map.set(`${c.x},${c.z}`, p)
+  return (c) => map.get(`${c.x},${c.z}`)
+}
+
+/** Whether a belt or machine may push a part into `p`, crossing into `cell` in direction `d`. */
 export function accepts(p: Piece, cell: Cell, d: Dir): boolean {
   switch (p.type) {
     case 'source':
+    case 'arm':
       return false
     case 'dock':
+    case 'bin':
       return true
     case 'belt':
+    case 'assembler':
       return d !== opposite(p.rot)
     default:
       return d === p.rot && same(cell, p)
   }
 }
 
+/** `front` and `side` matter only for scanners and sorters, which choose by part. */
+export type Way = 'any' | 'front' | 'side'
+
 export interface Exit {
   dir: Dir
   to: Piece
+  way: Way
+  /** An arm carries the part, so it lands in the middle instead of rolling in. */
+  lift: boolean
 }
 
-/** Every place a finished part could go next. Only the source has more than one side. */
-export function exitsOf(p: Piece, at: (c: Cell) => Piece | undefined): Exit[] {
-  if (p.type === 'dock') return []
-  const dirs: Dir[] = p.type === 'source' ? [p.rot, turn(p.rot, 1), turn(p.rot, 2), turn(p.rot, 3)] : [p.rot]
-  const last = cellsOf(p).at(-1)!
-  const out: Exit[] = []
-  for (const dir of dirs) {
-    const cell = ahead(last, dir)
-    const to = at(cell)
-    if (to && to !== p && accepts(to, cell, dir)) out.push({ dir, to })
+const choosy = (p: Piece) => p.type === 'scanner' || p.type === 'sorter'
+
+/** The tile an arm works on in direction `d`. It reaches over one tile of marked aisle. */
+export function reach(arm: Cell, d: Dir, aisles: Cell[]): Cell {
+  const next = ahead(arm, d)
+  return aisles.some((a) => same(a, next)) ? ahead(arm, d, 2) : next
+}
+
+/** Every place a finished part could go next, for all pieces at once. */
+export function linksOf(pieces: Piece[], aisles: Cell[], at: Lookup = indexCells(pieces)): Map<Piece, Exit[]> {
+  const out = new Map<Piece, Exit[]>(pieces.map((p) => [p, []]))
+  for (const p of pieces) {
+    if (p.type === 'dock' || p.type === 'bin' || p.type === 'arm') continue
+    const last = cellsOf(p).at(-1)!
+    const ports: [Dir, Way][] =
+      p.type === 'source'
+        ? ([0, 1, 2, 3] as Dir[]).map((d) => [turn(p.rot, d), 'any'])
+        : choosy(p)
+          ? [
+              [p.rot, 'front'],
+              [turn(p.rot, 1), 'side'],
+              [turn(p.rot, 3), 'side'],
+            ]
+          : [[p.rot, 'any']]
+    for (const [dir, way] of ports) {
+      const cell = ahead(last, dir)
+      const to = at(cell)
+      if (to && to !== p && accepts(to, cell, dir)) out.get(p)!.push({ dir, to, way, lift: false })
+    }
+  }
+  for (const arm of pieces) {
+    if (arm.type !== 'arm') continue
+    const from = at(reach(arm, opposite(arm.rot), aisles))
+    if (from && !['dock', 'bin', 'arm'].includes(from.type)) {
+      // Next to a scanner or sorter the arm stands at one of its outlets and gets what comes out there.
+      const side = (arm.rot - from.rot + 4) % 4
+      const way: Way | null = !choosy(from) ? 'any' : side === 0 ? 'front' : side === 2 ? null : 'side'
+      if (way) out.get(from)!.push({ dir: arm.rot, to: arm, way, lift: true })
+    }
+    const to = at(reach(arm, arm.rot, aisles))
+    if (to && to.type !== 'source' && to.type !== 'arm') out.get(arm)!.push({ dir: arm.rot, to, way: 'any', lift: true })
   }
   return out
 }
 
-/** Index pieces by cell, so lookups do not scan the list. */
-export function indexCells(pieces: Piece[]): (c: Cell) => Piece | undefined {
-  const map = new Map<string, Piece>()
-  for (const p of pieces) for (const c of cellsOf(p)) map.set(`${c.x},${c.z}`, p)
-  return (c) => map.get(`${c.x},${c.z}`)
-}
-
-export type PlaceProblem = 'outside' | 'taken'
+export type PlaceProblem = 'outside' | 'aisle' | 'taken'
 
 /** Machines may be dropped on belts, which they replace. They may not cover other machines. */
 export function placeProblem(
-  board: Board,
+  level: Pick<Level, 'board' | 'aisles'>,
   pieces: Piece[],
   p: Pick<Piece, 'type' | 'x' | 'z' | 'rot'>,
   ignoreId?: number,
 ): PlaceProblem | null {
   for (const c of cellsOf(p)) {
-    if (!inside(board, c)) return 'outside'
+    if (!inside(level.board, c)) return 'outside'
+    if (level.aisles.some((a) => same(a, c))) return 'aisle'
     const there = pieceAt(pieces, c)
-    if (there && there.id !== ignoreId && there.type !== 'belt') return 'taken'
+    if (there && there.id !== ignoreId && (there.type !== 'belt' || isFixed(there))) return 'taken'
   }
   return null
 }
 
-export const costOf = (pieces: Piece[]) => pieces.reduce((n, p) => n + CATALOG[p.type].price, 0)
+const own = (pieces: Piece[]) => pieces.filter((p) => !isFixed(p))
 
-/** Floor area in tiles. The source and the dock belong to the building, so they are free. */
-export const areaOf = (pieces: Piece[]) => pieces.reduce((n, p) => n + (isFixed(p) ? 0 : CATALOG[p.type].length), 0)
+/** What is bolted to the floor belongs to the building, so it costs nothing and takes no floor. */
+export const costOf = (pieces: Piece[]) => own(pieces).reduce((n, p) => n + CATALOG[p.type].price, 0)
+export const areaOf = (pieces: Piece[]) => own(pieces).reduce((n, p) => n + CATALOG[p.type].length, 0)
 
 /** The direction a machine dropped here should face so that it joins the line around it. */
-export function suggestRot(pieces: Piece[], type: PieceType, cell: Cell, fallback: Dir): Dir {
+export function suggestRot(pieces: Piece[], type: PieceType, cell: Cell, fallback: Dir, aisles: Cell[] = []): Dir {
   const under = pieceAt(pieces, cell)
-  if (under?.type === 'belt') return under.rot
-  for (const d of [fallback, turn(fallback, 1), turn(fallback, 3), turn(fallback, 2)]) {
+  if (under?.type === 'belt' && type !== 'arm') return under.rot
+  const order = [fallback, turn(fallback, 1), turn(fallback, 3), turn(fallback, 2)]
+  if (type === 'arm') {
+    // Best is a direction with something to pick up and somewhere to put it, then either of the two.
+    const score = (d: Dir) => {
+      const from = pieceAt(pieces, reach(cell, opposite(d), aisles))
+      const to = pieceAt(pieces, reach(cell, d, aisles))
+      const gives = from && !['dock', 'bin', 'arm'].includes(from.type) ? (from.type !== 'belt' || from.rot !== opposite(d) ? 2 : 1) : 0
+      return gives + (to && !['source', 'arm'].includes(to.type) ? 1.5 : 0)
+    }
+    return order.reduce((best, d) => (score(d) > score(best) ? d : best))
+  }
+  for (const d of order) {
     const from = pieceAt(pieces, ahead(cell, opposite(d)))
     if (!from) continue
     if (from.type === 'source') return d
-    if (from.type !== 'dock' && from.rot === d && same(cellsOf(from).at(-1)!, ahead(cell, opposite(d)))) return d
+    if (!['dock', 'bin', 'arm'].includes(from.type) && from.rot === d && same(cellsOf(from).at(-1)!, ahead(cell, opposite(d)))) return d
   }
   if (type !== 'belt') return fallback
   for (const d of [0, 1, 2, 3] as Dir[]) {
     const to = pieceAt(pieces, ahead(cell, d))
-    if (to && to.type !== 'source' && accepts(to, ahead(cell, d), d)) return d
+    if (to && accepts(to, ahead(cell, d), d)) return d
   }
   return fallback
 }

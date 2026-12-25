@@ -5,6 +5,8 @@ import { useGame } from './store/game'
 import { Tray } from './ui/Tray'
 import { Ticket, TopBar } from './ui/Hud'
 import { Panels } from './ui/Panels'
+import { Hints } from './ui/Hints'
+import { LevelMap } from './ui/LevelMap'
 import { Result } from './ui/Result'
 import { useInsets } from './ui/insets'
 import { useKeys } from './ui/useKeys'
@@ -12,6 +14,7 @@ import { useKeys } from './ui/useKeys'
 export function App() {
   useKeys()
   useInsets()
+  const mapOpen = useGame((s) => s.panel === 'map')
   const splash = useRef(document.getElementById('splash'))
   useEffect(() => {
     // The splash leaves once the first real frames are on screen.
@@ -29,10 +32,12 @@ export function App() {
         <Ticket />
         <div className="foot" data-edge="foot">
           <Tray />
+          <Hints />
           <Result />
         </div>
       </div>
       <Panels />
+      {mapOpen && <LevelMap />}
     </>
   )
 }

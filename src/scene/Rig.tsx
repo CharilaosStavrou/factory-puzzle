@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { useGame, levelOf } from '../store/game'
 import { MARGIN } from './props'
-import { view, worldX, worldZ } from './space'
+import { SIGN, view, worldX, worldZ } from './space'
 
 /** What the player did to the camera, on top of the automatic framing. */
 export const camera = {
@@ -71,18 +71,22 @@ export function Rig() {
 
     const safe = {
       w: Math.max(80, size.width - insets.left - insets.right),
-      h: Math.max(80, size.height - insets.top - insets.bottom),
+      // Below this the board would shrink to a stamp. It then reaches under the panel a little.
+      h: Math.max(150, size.height - insets.top - insets.bottom),
     }
     // A longer lens on tall screens keeps the far tiles large enough for a thumb.
     cam.fov = portrait ? 15 : 27
     cam.clearViewOffset()
     cam.aspect = size.width / size.height
     cam.updateProjectionMatrix()
-    // The counter above the dock is the tallest thing, and must stay readable.
-    const dock = level.fixed.find((p) => p.type === 'dock')!
-    const [dx, dz] = [worldX(board, dock.x), worldZ(board, dock.z)]
-    const [right, back] = portrait ? [dz, -dx] : [dx, dz]
-    const points = [...corners(halfW, halfD), [right - 0.5, 1.5, back - 0.42], [right + 0.5, 1.5, back - 0.42]] as const
+    // The counters stand outside the floor and must stay readable.
+    const points: [number, number, number][] = corners(halfW, halfD)
+    for (const dock of level.fixed) {
+      if (dock.type !== 'dock') continue
+      const { out, up } = SIGN[portrait ? 'tall' : 'wide']
+      const [wx, wz] = [worldX(board, dock.x) + out, worldZ(board, dock.z)]
+      for (const side of [-0.5, 0.5]) points.push(portrait ? [wz + side, 1.46 + up, -wx] : [wx + side, 1.46 + up, wz])
+    }
     let dist = portrait ? 26 : 14
     const box = { l: 0, r: 0, t: 0, b: 0 }
     for (let i = 0; i < 7; i++) {
@@ -129,6 +133,7 @@ export function Rig() {
       scene.fog.near = s.dist * 1.25
       scene.fog.far = s.dist * 2.7
     }
+    cam.far = s.dist * 3
     cam.setViewOffset(size.width, size.height, s.ox, s.oy, size.width, size.height)
     cam.updateMatrixWorld()
   }, -1)

@@ -6,8 +6,10 @@ import { levelOf, useGame } from '../store/game'
 import { kitMaterial } from './kit'
 import * as M from './models'
 import { basePlate, benchProps, LAMP, lampPosts, MARGIN } from './props'
-import { worldX, worldZ } from './space'
-import { blueprintTexture, glowTexture, textPlate, woodTexture } from './textures'
+import { SIGN, worldX, worldZ } from './space'
+import { glowTexture, textPlate, woodTexture } from './textures'
+import { THEMES } from './themes'
+import type { Piece } from '../sim/types'
 
 const TABLE_Y = -0.28
 
@@ -30,22 +32,30 @@ function Reflections() {
 export function Room({ portrait }: { portrait: boolean }) {
   const level = useGame(levelOf)
   const quality = useGame((s) => s.quality)
-  const { board } = level
+  const { board, hall } = level
+  const theme = THEMES[hall]
   // Everything but the plate is arranged around the camera, not around the grid.
   const halfW = (portrait ? board.rows : board.cols) / 2 + MARGIN
   const halfD = (portrait ? board.cols : board.rows) / 2 + MARGIN
 
   const wood = useMemo(() => {
-    const t = woodTexture()
+    const t = woodTexture(theme.wood)
     t.repeat.set(4, 4)
     return t
-  }, [])
-  const print = useMemo(blueprintTexture, [])
-  const plate = useMemo(() => basePlate(board), [board])
-  const tools = useMemo(() => benchProps(halfW, halfD), [halfW, halfD])
+  }, [theme])
+  const print = useMemo(() => theme.mat(), [theme])
+  useEffect(
+    () => () => {
+      wood.dispose()
+      print.dispose()
+    },
+    [wood, print],
+  )
+  const plate = useMemo(() => basePlate(board, level.aisles, theme.plate), [board, level, theme])
+  const tools = useMemo(() => benchProps(halfW, halfD, hall), [halfW, halfD, hall])
   const lampsX = useMemo(() => [-0.52, 0.52].map((f) => f * (halfW - MARGIN)), [halfW])
   const lampZ = -halfD + MARGIN * 0.45
-  const lamps = useMemo(() => lampPosts(lampsX, lampZ), [lampsX, lampZ])
+  const lamps = useMemo(() => lampPosts(lampsX, lampZ, theme.shade), [lampsX, lampZ, theme])
   const glow = useMemo(glowTexture, [])
   useEffect(() => () => plate.dispose(), [plate])
   useEffect(() => () => tools.dispose(), [tools])
@@ -69,7 +79,7 @@ export function Room({ portrait }: { portrait: boolean }) {
           ref={key}
           target={target}
           position={[-4.6, 9.5, 3.4]}
-          color="#ffe4c4"
+          color={theme.key}
           intensity={5.4}
           decay={0}
           angle={0.62}
@@ -82,9 +92,9 @@ export function Room({ portrait }: { portrait: boolean }) {
           shadow-camera-near={4}
           shadow-camera-far={18}
         />
-        <directionalLight position={[5, 5, -6]} color="#9cc3f0" intensity={1.1} />
+        <directionalLight position={[5, 5, -6]} color={theme.rim} intensity={1.1} />
         <directionalLight position={[3, 4, 8]} color="#ffe9d2" intensity={0.55} />
-        <hemisphereLight args={['#b9cde4', '#4a3222', 0.95]} />
+        <hemisphereLight color={theme.sky} groundColor="#4a3222" intensity={0.95} />
 
         <mesh rotation-x={-Math.PI / 2} position-y={TABLE_Y} receiveShadow>
           <planeGeometry args={[44, 44]} />
@@ -99,14 +109,14 @@ export function Room({ portrait }: { portrait: boolean }) {
         {lampsX.map((x) => (
           <group key={x} position={[x, 0, lampZ + LAMP.reach]}>
             <sprite position-y={LAMP.y - 0.02} scale={0.9}>
-              <spriteMaterial map={glow} color="#ffb765" opacity={0.55} blending={THREE.AdditiveBlending} depthWrite={false} />
+              <spriteMaterial map={glow} color={theme.glow} opacity={0.55} blending={THREE.AdditiveBlending} depthWrite={false} />
             </sprite>
             {/* The pool of light on the floor. Painted, so phones pay nothing for it. */}
             <mesh rotation-x={-Math.PI / 2} position={[0, 0.006, 0.12]} scale={[2.6, 2.2, 1]}>
               <planeGeometry />
               <meshBasicMaterial
                 map={glow}
-                color="#ffb765"
+                color={theme.glow}
                 transparent
                 opacity={0.3}
                 blending={THREE.AdditiveBlending}
@@ -114,14 +124,14 @@ export function Room({ portrait }: { portrait: boolean }) {
               />
             </mesh>
             {quality === 'high' && (
-              <pointLight position={[0, LAMP.y - 0.1, 0.1]} color="#ffb765" intensity={1.7} distance={3} decay={1.6} />
+              <pointLight position={[0, LAMP.y - 0.1, 0.1]} color={theme.glow} intensity={1.7} distance={3} decay={1.6} />
             )}
           </group>
         ))}
         <NamePlate name={level.name} z={halfD - MARGIN / 2} />
       </group>
       <mesh geometry={plate} material={roomMaterial} castShadow receiveShadow />
-      <DockSign portrait={portrait} />
+      {level.fixed.map((p) => p.type === 'dock' && <DockSign key={`${level.id}${p.id}`} dock={p} portrait={portrait} />)}
     </>
   )
 }
@@ -155,45 +165,49 @@ function NamePlate({ name, z }: { name: string; z: number }) {
   )
 }
 
-/** A counter above the dock: what is ordered, and how many have arrived. */
-function DockSign({ portrait }: { portrait: boolean }) {
+/** A counter beside the dock: what is ordered, and how many have arrived. It stands outside the floor. */
+function DockSign({ dock, portrait }: { dock: Piece; portrait: boolean }) {
   const level = useGame(levelOf)
-  const delivered = useGame((s) => s.live.delivered)
+  const slot = dock.slot ?? 0
+  const delivered = useGame((s) => s.live.delivered[slot] ?? 0)
   const showing = useGame((s) => s.mode !== 'build')
   const plate = useMemo(() => textPlate(384, 148), [])
   const frame = useMemo(() => M.dockSign(), [])
   const group = useRef<THREE.Group>(null)
   const bump = useRef(0)
-  const dock = level.fixed.find((p) => p.type === 'dock')!
-  const yaw = portrait ? -Math.PI / 2 : 0
 
   useEffect(() => {
-    const goal = level.order.perMinute
+    const { wants, perMinute } = level.docks[slot]
     const made = showing ? delivered : 0
     if (made) bump.current = 1
     plate.draw((g, w, h) => {
       g.fillStyle = '#0c0f12'
       g.fillRect(0, 0, w, h)
-      // A small picture of the box, in the ordered colour.
-      const c = level.order.paint === 'blue' ? '#3d78ff' : '#e88f50'
-      g.fillStyle = c
+      // A small picture of the goods, in the ordered colours.
+      const ink = (paint?: string) => (paint === 'blue' ? '#3d78ff' : '#f0914a')
+      g.fillStyle = ink(wants.paint)
       g.beginPath()
-      g.roundRect(26, 40, 70, 68, 10)
+      g.roundRect(28, 50, 66, 60, 9)
       g.fill()
-      g.fillStyle = 'rgba(255,255,255,.28)'
-      g.fillRect(26, 58, 70, 7)
+      g.fillStyle = wants.shape === 'crate' ? ink(wants.lid) : 'rgba(255,255,255,.28)'
+      if (wants.shape === 'crate') g.fillRect(20, 34, 82, 18)
+      else g.fillRect(28, 62, 66, 7)
+      if (wants.shape === 'crate') {
+        g.fillStyle = '#d9a441'
+        for (const x of [40, 72]) g.fillRect(x, 32, 9, 78)
+      }
       g.textBaseline = 'middle'
       g.textAlign = 'left'
       g.font = `800 112px ${FONT}`
-      g.fillStyle = '#ffd27a'
+      g.fillStyle = made >= perMinute ? '#7df0a8' : '#ffd27a'
       const a = String(made)
       g.fillText(a, 122, h / 2 + 8)
       const at = 122 + g.measureText(a).width
       g.font = `700 66px ${FONT}`
       g.fillStyle = '#a58a5c'
-      g.fillText(`/${goal}`, at + 10, h / 2 + 22)
+      g.fillText(`/${perMinute}`, at + 10, h / 2 + 22)
     })
-  }, [plate, level, delivered, showing])
+  }, [plate, level, slot, delivered, showing])
 
   useFrame((_, dt) => {
     bump.current *= Math.exp(-dt * 9)
@@ -201,11 +215,11 @@ function DockSign({ portrait }: { portrait: boolean }) {
     if (g) g.scale.setScalar(1 + bump.current * 0.09)
   })
 
-  const x = worldX(level.board, dock.x)
-  const z = worldZ(level.board, dock.z)
+  // Docks stand at the right edge. Seen from there on tall screens, the sign is behind the dock.
+  const x = worldX(level.board, dock.x) + SIGN[portrait ? 'tall' : 'wide'].out
   return (
-    <group position={[x, 0, z]} rotation-y={yaw}>
-      <group ref={group} position={[0, 0, -0.42]}>
+    <group position={[x, 0, worldZ(level.board, dock.z)]} rotation-y={portrait ? -Math.PI / 2 : 0}>
+      <group ref={group} position={[0, SIGN[portrait ? 'tall' : 'wide'].up, 0]}>
         <mesh geometry={frame} material={roomMaterial} castShadow />
         <mesh position={[0, 1.24, 0.058]}>
           <planeGeometry args={[0.84, 0.32]} />

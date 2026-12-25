@@ -1,7 +1,9 @@
 import * as THREE from 'three'
 import { cellsOf } from '../sim/grid'
-import type { Cell } from '../sim/types'
-import { levelOf, useGame, type Ghost } from '../store/game'
+import { TICKS } from '../sim/catalog'
+import { isOn } from '../sim/sim'
+import type { Cell, PieceType } from '../sim/types'
+import { levelOf, useGame, type GameState, type Ghost } from '../store/game'
 import { nextHint } from '../store/guide'
 import { runner } from '../store/runner'
 import { worldX, worldZ } from './space'
@@ -68,6 +70,12 @@ function handTexture() {
   return t
 }
 
+/** The tiles the first hint is about. */
+function lookHere(s: GameState): Cell[] {
+  const { cells, type } = levelOf(s).hints.where
+  return [...cells, ...s.pieces.filter((p) => p.type === type).flatMap(cellsOf)]
+}
+
 /** Everything drawn flat on the floor: footprints, the selection, hints and the hand that shows a stroke. */
 export class FloorMarks {
   mesh: THREE.InstancedMesh
@@ -125,6 +133,10 @@ export class FloorMarks {
         for (const c of cellsOf(runner.sim.stations[i].piece)) this.put(c, HOT, 0.55 + 0.45 * pulse, 0.012, false, 1.06 + 0.05 * pulse)
     }
 
+    // The first hint step lights up where to look.
+    if (s.hintsOpen && s.hints > 0 && s.mode === 'build')
+      for (const c of lookHere(s)) this.put(c, HINT, 0.4 + 0.6 * pulse, 0.014, false, 1.12)
+
     const hint = s.ghost || s.draft ? null : nextHint(s)
     this.hand.visible = false
     if (hint?.kind === 'cells') for (const c of hint.cells) this.put(c, HINT, 0.45 + 0.5 * pulse, 0.36)
@@ -150,10 +162,10 @@ export class FloorMarks {
   }
 }
 
-type Icon = 'slow' | 'stop' | 'wrong'
+type Icon = 'slow' | 'stop' | 'wrong' | 'pause'
 
 /** Round speech-bubble icons that float above a piece and always face the player. */
-function iconTexture(kind: Icon) {
+function iconTexture(kind: Exclude<Icon, 'pause'>) {
   const size = 128
   const el = document.createElement('canvas')
   el.width = el.height = size
@@ -192,17 +204,76 @@ function iconTexture(kind: Icon) {
   return t
 }
 
-/** Icons for the slowest machine, a blocked spot, and wrong parts at the dock. */
+/** How high above the floor an icon floats, per piece. */
+const TOP: Record<PieceType, number> = {
+  belt: 0.5,
+  press: 1.5,
+  painter: 1.5,
+  source: 1.0,
+  dock: 0.75,
+  bin: 0.75,
+  arm: 1.35,
+  buffer: 1.4,
+  assembler: 1.45,
+  scanner: 1.3,
+  sorter: 1.2,
+}
+
+/** A cup and the seconds left, above a source or truck that takes a break. */
+class PauseBubble {
+  el = document.createElement('canvas')
+  texture = new THREE.CanvasTexture(this.el)
+  private shown = -1
+
+  constructor() {
+    this.el.width = this.el.height = 128
+    this.texture.colorSpace = THREE.SRGBColorSpace
+  }
+
+  show(seconds: number) {
+    if (seconds === this.shown) return
+    this.shown = seconds
+    const g = this.el.getContext('2d')!
+    g.clearRect(0, 0, 128, 128)
+    g.save()
+    g.translate(64, 56)
+    g.beginPath()
+    g.arc(0, 0, 46, Math.PI * 0.62, Math.PI * 2.38)
+    g.lineTo(0, 66)
+    g.closePath()
+    g.fillStyle = '#dfeaf2'
+    g.fill()
+    g.lineWidth = 7
+    g.lineJoin = g.lineCap = 'round'
+    g.strokeStyle = '#1b1612'
+    g.stroke()
+    g.lineWidth = 6
+    // The cup.
+    g.stroke(new Path2D('M-19 -26h30v12c0 9-6 13-15 13s-15-4-15-13zM11 -22c11-2 11 13 0 12'))
+    g.fillStyle = '#1b1612'
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.font = '800 38px "Sofia Sans Extra Condensed Variable", sans-serif'
+    g.fillText(String(seconds), 0, 21)
+    g.restore()
+    this.texture.needsUpdate = true
+  }
+}
+
+/** Icons for the slowest machine, a blocked spot, wrong parts, and pauses. */
 export class Bubbles {
   group = new THREE.Group()
   private icons = new Map<Icon, THREE.Texture>()
   private pool: THREE.Sprite[] = []
   private shown = new Map<string, number>()
   private time = 0
+  private pauses = new Map<number, PauseBubble>()
+  /** What the last verdict was about. It stays on the board until the line is changed. */
+  private icon: Icon = 'stop'
 
   constructor() {
-    for (const k of ['slow', 'stop', 'wrong'] as Icon[]) this.icons.set(k, iconTexture(k))
-    for (let i = 0; i < 6; i++) {
+    for (const k of ['slow', 'stop', 'wrong'] as const) this.icons.set(k, iconTexture(k))
+    for (let i = 0; i < 8; i++) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true, toneMapped: false }))
       s.center.set(0.5, 0)
       s.renderOrder = 10
@@ -214,16 +285,27 @@ export class Bubbles {
   update(dt: number) {
     this.time += dt
     const s = useGame.getState()
-    const { board, fixed } = levelOf(s)
+    const { board, fixed, sources, docks } = levelOf(s)
     const { sim, hot } = runner
     const want: { key: string; icon: Icon; id?: number; piece?: Ghost }[] = []
     if (s.ghost && !s.ghost.ok) want.push({ key: 'ghost', icon: 'wrong', piece: s.ghost })
     if (sim && s.mode !== 'build') {
       if (s.mode === 'result' && s.report && s.report.status !== 'met') {
-        const wrong = sim.rejected.length > 0 && s.report.status === 'short'
-        for (const id of s.report.focus) want.push({ key: `f${id}`, icon: hot.length ? 'slow' : wrong ? 'wrong' : 'stop', id })
-      } else for (const i of hot) want.push({ key: `h${sim.stations[i].piece.id}`, icon: 'slow', id: sim.stations[i].piece.id })
-    }
+        this.icon = s.report.icon
+        for (const id of s.report.focus) want.push({ key: `f${id}`, icon: s.report.icon, id })
+      } else for (const i of hot) want.push({ key: `f${sim.stations[i].piece.id}`, icon: 'slow', id: sim.stations[i].piece.id })
+      if (sim.status === 'running') {
+        for (const p of fixed) {
+          const rhythm = p.type === 'source' ? sources[p.slot ?? 0].rhythm : p.type === 'dock' ? docks[p.slot ?? 0].rhythm : undefined
+          if (!rhythm || isOn(rhythm, sim.tick)) continue
+          const span = rhythm.on + rhythm.off
+          let bubble = this.pauses.get(p.id)
+          if (!bubble) this.pauses.set(p.id, (bubble = new PauseBubble()))
+          bubble.show(Math.ceil((span - (sim.tick % span)) / TICKS))
+          want.push({ key: `p${p.id}`, icon: 'pause', id: p.id })
+        }
+      }
+    } else for (const id of s.marks) want.push({ key: `f${id}`, icon: this.icon, id })
     for (const k of this.shown.keys()) if (!want.some((w) => w.key === k)) this.shown.delete(k)
     this.pool.forEach((sprite, i) => {
       const w = want[i]
@@ -234,9 +316,9 @@ export class Bubbles {
       this.shown.set(w.key, age)
       const cells = cellsOf(p)
       const mid = { x: (cells[0].x + cells.at(-1)!.x) / 2, z: (cells[0].z + cells.at(-1)!.z) / 2 }
-      const top = { belt: 0.5, press: 1.5, painter: 1.5, source: 1.0, dock: 1.5 }[p.type]
+      const top = TOP[p.type] + (w.icon !== 'pause' && want.some((o) => o !== w && o.id === w.id) ? 0.7 : 0)
       const size = 0.62 * (1 - Math.exp(-age * 9) * Math.cos(age * 14))
-      sprite.material.map = this.icons.get(w.icon)!
+      sprite.material.map = w.icon === 'pause' ? this.pauses.get(w.id!)!.texture : this.icons.get(w.icon)!
       sprite.material.needsUpdate = age === dt
       sprite.scale.setScalar(size)
       sprite.position.set(worldX(board, mid.x), top + 0.05 * Math.sin(this.time * 4), worldZ(board, mid.z))

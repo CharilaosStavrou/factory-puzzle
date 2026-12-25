@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import { Kit, type Finish } from './kit'
-import type { Board } from '../sim/types'
+import type { Board, Cell } from '../sim/types'
+import { aislePad } from './machines'
+import type { Theme } from './themes'
 
-const PLATE: Finish = { color: '#1c2835', rough: 0.42, metal: 0.35, wear: 0.8 }
+const PLATE_FINISH: Finish = { color: '#1c2835', rough: 0.42, metal: 0.35, wear: 0.8 }
 const PAD: Finish = { color: '#33475a', rough: 0.5, metal: 0.25, wear: 0.22 }
 const steel: Finish = { color: '#b4bcc1', rough: 0.26, metal: 1 }
 const brass: Finish = { color: '#d9a441', rough: 0.27, metal: 1 }
@@ -11,8 +13,9 @@ const dark: Finish = { color: '#17191c', rough: 0.5, metal: 0.4 }
 export const MARGIN = 0.42
 
 /** The enamelled baseplate with one pad per tile. */
-export function basePlate({ cols, rows }: Board) {
+export function basePlate({ cols, rows }: Board, aisles: Cell[], colors: Theme['plate']) {
   const k = new Kit()
+  const PLATE = { ...PLATE_FINISH, color: colors[0] }
   const w = cols + MARGIN * 2
   const d = rows + MARGIN * 2
   k.box([w, 0.2, d], PLATE, [0, -0.125, 0], 0.09)
@@ -21,7 +24,12 @@ export function basePlate({ cols, rows }: Board) {
     for (let z = 0; z < rows; z++) {
       const px = x - (cols - 1) / 2
       const pz = z - (rows - 1) / 2
-      const f = (x + z) % 2 ? PAD : { ...PAD, color: '#394f63' }
+      const isAisle = (ax: number, az: number) => aisles.some((c) => c.x === ax && c.z === az)
+      if (isAisle(x, z)) {
+        aislePad(k, px, pz, [!isAisle(x + 1, z), !isAisle(x, z + 1), !isAisle(x - 1, z), !isAisle(x, z - 1)])
+        continue
+      }
+      const f = { ...PAD, color: colors[(x + z) % 2 ? 1 : 2] }
       k.box([0.955, 0.05, 0.955], f, [px, -0.025, pz], 0.018)
       for (const [a, b] of [
         [-0.4, -0.4],
@@ -106,19 +114,101 @@ function gear(k: Kit, at: [number, number, number], r: number, teeth: number, f:
   k.cyl(r * 0.26, r * 0.26, 0.13, f, at, [0, 0, 0], 20)
 }
 
+/** Packing tape, a cutter and rubber bands of brass, for the hall where things are put together. */
+function assemblyTools(k: Kit, halfW: number, halfD: number, y: number) {
+  const tape: Finish = { color: '#c98a3a', rough: 0.35, metal: 0.05 }
+  const roll = (x: number, z: number, r: number, f: Finish) => {
+    k.lathe(
+      [
+        [r * 0.62, 0],
+        [r, 0],
+        [r, 0.24],
+        [r * 0.62, 0.24],
+        [r * 0.62, 0],
+      ],
+      f,
+      [x, y, z],
+      [0, 0, 0],
+      40,
+    )
+    k.cyl(r * 0.625, r * 0.625, 0.245, { color: '#8d7350', rough: 0.9, metal: 0 }, [x, y + 0.122, z], [0, 0, 0], 32)
+    k.cyl(r * 0.52, r * 0.52, 0.25, { color: '#120d09', rough: 1, metal: 0 }, [x, y + 0.122, z], [0, 0, 0], 32)
+  }
+  roll(-halfW - 0.85, -halfD * 0.3, 0.45, tape)
+  roll(-halfW - 0.7, -halfD * 0.3 + 0.86, 0.3, { color: '#2f7d6b', rough: 0.4, metal: 0 })
+  roll(halfW * 0.6, -halfD - 0.8, 0.4, { color: '#b5341d', rough: 0.35, metal: 0 })
+  // Cutter.
+  const [cx, cz] = [halfW + 0.9, 0.3]
+  k.box([0.2, 0.1, 1.15], { color: '#e0a024', rough: 0.4, metal: 0, wear: 0.4 }, [cx, y + 0.06, cz], 0.045, [0, 0.22, 0])
+  k.box([0.1, 0.04, 0.5], dark, [cx + 0.01, y + 0.12, cz + 0.1], 0.015, [0, 0.22, 0])
+  k.box([0.12, 0.012, 0.42], steel, [cx - 0.16, y + 0.06, cz - 0.72], 0.002, [0, 0.22, 0])
+  screw(k, halfW * 0.5, y, halfD + 0.6, 1.1)
+  screw(k, halfW * 0.5 + 0.36, y, halfD + 0.46, 2.9, 0.85)
+  gear(k, [halfW + 0.7, y + 0.05, -halfD * 0.75], 0.26, 12, brass)
+}
+
+/** A magnifying glass, a caliper and test weights, for the hall where things are checked. */
+function testTools(k: Kit, halfW: number, halfD: number, y: number) {
+  const [gx, gz] = [halfW + 0.9, halfD * 0.4 + 0.25]
+  k.add(new THREE.TorusGeometry(0.42, 0.045, 12, 44).rotateX(Math.PI / 2), brass, [gx, y + 0.06, gz])
+  k.cyl(0.4, 0.4, 0.02, { color: '#6f8fa3', rough: 0.05, metal: 0.6 }, [gx, y + 0.05, gz], [0, 0, 0], 40)
+  k.add(
+    new THREE.CylinderGeometry(0.05, 0.07, 0.85, 16).rotateX(Math.PI / 2),
+    { color: '#3a2118', rough: 0.35, metal: 0 },
+    [gx + 0.2, y + 0.07, gz + 0.86],
+    [0, 0.23, 0],
+  )
+  k.add(new THREE.CylinderGeometry(0.055, 0.055, 0.12, 16).rotateX(Math.PI / 2), brass, [gx + 0.1, y + 0.07, gz + 0.46], [0, 0.23, 0])
+  // Weights, from large to small.
+  const weight = (x: number, z: number, s: number) =>
+    k.lathe(
+      [
+        [0, 0],
+        [0.2, 0],
+        [0.2, 0.3],
+        [0.17, 0.34],
+        [0.06, 0.36],
+        [0.05, 0.42],
+        [0.1, 0.47],
+        [0.09, 0.54],
+        [0, 0.56],
+      ].map(([a, b]) => [a * s, b * s]),
+      brass,
+      [x, y, z],
+      [0, 0, 0],
+      28,
+    )
+  weight(-halfW - 1, -halfD * 0.4, 1.25)
+  weight(-halfW - 0.62, -halfD * 0.4 + 0.42, 0.95)
+  weight(-halfW - 0.98, -halfD * 0.4 + 0.72, 0.7)
+  weight(halfW * 0.6, -halfD - 0.75, 1.3)
+  // Caliper.
+  const [cx, cz] = [halfW * 0.55, halfD + 0.62]
+  const jaw = (dx: number) => k.box([0.07, 0.03, 0.34], steel, [cx + dx, y + 0.03, cz + 0.12], 0.008)
+  k.box([1.3, 0.03, 0.12], steel, [cx, y + 0.03, cz], 0.008)
+  k.box([0.34, 0.05, 0.17], { ...steel, color: '#8d979d' }, [cx - 0.1, y + 0.04, cz], 0.015)
+  jaw(-0.6)
+  jaw(-0.24)
+  for (let i = 0; i < 12; i++) k.box([0.008, 0.004, i % 4 ? 0.04 : 0.07], dark, [cx + 0.12 + i * 0.04, y + 0.047, cz - 0.02], 0)
+}
+
 /**
  * Tools left around the plate. Placed relative to the plate as the camera sees it, so tall and wide
  * screens both get a framed picture.
  */
-export function benchProps(halfW: number, halfD: number) {
+export function benchProps(halfW: number, halfD: number, hall: 0 | 1 | 2) {
   const k = new Kit()
   const y = -0.27
-  wrench(k, [halfW + 0.95, y + 0.03, 0.35], 1.32)
-  screw(k, halfW * 0.55, y, halfD + 0.62, 0.7)
-  screw(k, halfW * 0.55 + 0.42, y, halfD + 0.44, 2.4, 0.85)
-  screw(k, -halfW - 0.52, y, 0.5, -0.5, 0.9)
-  gear(k, [-halfW - 0.95, y + 0.055, -halfD * 0.35], 0.42, 16, brass)
-  gear(k, [-halfW - 0.62, y + 0.15, -halfD * 0.35 + 0.42], 0.25, 11, steel, 0.2)
+  if (hall === 1) assemblyTools(k, halfW, halfD, y)
+  if (hall === 2) testTools(k, halfW, halfD, y)
+  if (hall === 0) {
+    wrench(k, [halfW + 0.95, y + 0.03, 0.35], 1.32)
+    screw(k, halfW * 0.55, y, halfD + 0.62, 0.7)
+    screw(k, halfW * 0.55 + 0.42, y, halfD + 0.44, 2.4, 0.85)
+    screw(k, -halfW - 0.52, y, 0.5, -0.5, 0.9)
+    gear(k, [-halfW - 0.95, y + 0.055, -halfD * 0.35], 0.42, 16, brass)
+    gear(k, [-halfW - 0.62, y + 0.15, -halfD * 0.35 + 0.42], 0.25, 11, steel, 0.2)
+  }
 
   // A hexagonal pencil, resting on the blueprint.
   const px = -halfW * 0.45
@@ -145,6 +235,7 @@ export function benchProps(halfW: number, halfD: number) {
     [0, 0.16, 0],
   )
 
+  if (hall !== 0) return k.build()
   // Oil can.
   const ox = halfW * 0.62
   const oz = -halfD - 0.85
@@ -191,9 +282,9 @@ export function benchProps(halfW: number, halfD: number) {
 }
 
 /** Small gooseneck lamps along the far edge of the plate. */
-export function lampPosts(xs: number[], z: number) {
+export function lampPosts(xs: number[], z: number, color: string) {
   const k = new Kit()
-  const shade: Finish = { color: '#17695c', rough: 0.3, metal: 0.1, wear: 0.5 }
+  const shade: Finish = { color, rough: 0.3, metal: 0.1, wear: 0.5 }
   for (const x of xs) {
     k.lathe(
       [

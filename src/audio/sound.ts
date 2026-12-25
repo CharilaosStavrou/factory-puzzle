@@ -121,6 +121,20 @@ export const play = {
       tone(f, f * 0.995, 0.28, g, 'sine')
     hiss(5200, 1.2, 0.16, 0.05, 'highpass', 0.09, 0.03)
   },
+  lift: () => ready('lift', 0.12) && (tone(210, 340, 0.2, 0.045, 'sawtooth'), hiss(2400, 4, 0.05, 0.09)),
+  join: () => {
+    if (!ready('join', 0.08)) return
+    tone(190, 90, 0.1, 0.4)
+    hiss(2600, 1.2, 0.05, 0.28)
+    bell(880, 0.06, 0.25, 0.04)
+  },
+  scan: (good: boolean) => {
+    if (!ready('scan', 0.08)) return
+    if (good) tone(1240, 1250, 0.08, 0.1, 'triangle')
+    else for (const d of [0, 0.1]) tone(520, 500, 0.08, 0.1, 'square', d)
+  },
+  scrap: () => ready('scrap', 0.08) && (hiss(1100, 0.8, 0.14, 0.3, 'lowpass'), tone(150, 70, 0.12, 0.25, 'triangle')),
+  miss: () => ready('miss', 0.1) && (tone(80, 45, 0.18, 0.35), hiss(700, 0.6, 0.3, 0.22, 'lowpass', 0.05, 0.05)),
   spray: () => ready('spray', 0.18) && hiss(4600, 0.9, 0.42, 0.1, 'bandpass', 0, 0.12),
   accept: (count: number, goal: number) => {
     // The scale climbs with the order, so the ear hears how close it is.

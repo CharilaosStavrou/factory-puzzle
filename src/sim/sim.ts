@@ -1,29 +1,45 @@
-import { CATALOG, PAINT_AT, PRESS_HIT, TICKS } from './catalog'
-import { exitsOf, indexCells } from './grid'
-import type { Dir, Level, Paint, Piece, Shape } from './types'
+import { BUFFER_SIZE, CATALOG, JOIN_AT, PAINT_AT, PRESS_HIT, TICKS } from './catalog'
+import { indexCells, linksOf, type Way } from './grid'
+import type { Dir, Level, PartKind, Piece, Rhythm } from './types'
 
-export interface Part {
+export interface Part extends PartKind {
   id: number
-  shape: Shape
-  paint: Paint
 }
 
-/** One piece on the floor while the line runs. It holds at most one part. */
+/** Rolled in from a neighbour, came straight out of the source, or was set down by an arm. */
+export type Entry = 'roll' | 'source' | 'lift'
+
+/** One piece on the floor while the line runs. */
 export interface Station {
   piece: Piece
+  /** The part being worked on. For an assembler this is the box. */
   part: Part | null
   /** Steps since the part came in, capped at the cycle time. */
   t: number
   cycle: number
-  /** Travel direction of the part when it came in, and whether it came straight from the source. */
+  /** Steps since the part came in, also while the machine is not working on it yet. */
+  age: number
+  /** The sheet an assembler will use as a lid, and how it came. */
+  lid: Part | null
+  lidAge: number
+  lidFrom: Dir
+  lidEntry: Entry
+  /** Parts waiting behind the first one in a buffer. */
+  queue: { part: Part; t: number }[]
+  /** Travel direction of the part when it came in, and how it came. */
   from: Dir
-  fromSource: boolean
+  entry: Entry
   /** Whether the part was already painted on arrival, so the picture knows what changed here. */
   arrivedPainted: boolean
-  exits: { dir: Dir; to: number }[]
+  exits: { dir: Dir; to: number; way: Way; lift: boolean }[]
   lastExit: number
   givers: number[]
   lastGiver: number
+  /** Parts finished here, which decides when a worn press misses. */
+  made: number
+  /** Steps since the station became empty, and how long it had been empty when the part came. An arm uses the time to swing back. */
+  empty: number
+  rested: number
   /** Steps spent working, waiting to hand over, and waiting for a part, since the first part. */
   busy: number
   blocked: number
@@ -32,13 +48,11 @@ export interface Station {
 }
 
 export type SimEvent =
-  | { type: 'hit'; station: number }
-  | { type: 'paint'; station: number }
+  | { type: 'hit' | 'miss' | 'paint' | 'join' | 'pass' | 'crack' | 'lift' | 'scrap' | 'reject'; station: number }
   | { type: 'accept'; station: number; count: number }
-  | { type: 'reject'; station: number }
   | { type: 'end'; status: Status }
 
-export type Status = 'running' | 'met' | 'short' | 'stuck'
+export type Status = 'running' | 'met' | 'short' | 'stuck' | 'spoiled'
 
 export interface Sim {
   level: Level
@@ -47,9 +61,11 @@ export interface Sim {
   order: number[]
   tick: number
   nextPart: number
-  delivered: number
-  rejected: { part: Part; count: number }[]
-  /** The order's minute starts when the first part reaches the dock. */
+  /** Accepted parts for each dock of the level. */
+  delivered: number[]
+  scrapped: number
+  rejected: { dock: number; part: Part; count: number }[]
+  /** The order's minute starts when the first part reaches a dock. */
   clockStart: number | null
   lastChange: number
   status: Status
@@ -57,30 +73,41 @@ export interface Sim {
 
 export const MINUTE = 60 * TICKS
 /** Nothing moved for this long: the line is stuck. */
-const STUCK_AFTER = 2.5 * TICKS
+export const STUCK_AFTER = 2.5 * TICKS
 /** Give up on lines that keep moving but never reach the dock, such as a loop. */
 const NO_ARRIVAL_AFTER = 60 * TICKS
+
+/** Whether a source or truck is at work in this step. */
+export const isOn = (r: Rhythm | undefined, tick: number) => !r || tick % (r.on + r.off) < r.on
 
 export function createSim(level: Level, placed: Piece[]): Sim {
   // Sorting by position makes the result independent of the order pieces were built in.
   const pieces = [...level.fixed, ...placed].sort((a, b) => a.z - b.z || a.x - b.x)
-  const at = indexCells(pieces)
+  const links = linksOf(pieces, level.aisles, indexCells(pieces))
   const indexOf = new Map(pieces.map((p, i) => [p, i]))
   const stations = pieces.map((piece): Station => {
     const isSource = piece.type === 'source'
-    const cycle = CATALOG[piece.type].cycle
     return {
       piece,
       part: null,
       t: 0,
-      cycle,
+      cycle: isSource ? level.sources[piece.slot ?? 0].every : CATALOG[piece.type].cycle,
+      age: 0,
+      lid: null,
+      lidAge: 0,
+      lidFrom: piece.rot,
+      lidEntry: 'roll',
+      queue: [],
       from: piece.rot,
-      fromSource: false,
+      entry: 'roll',
       arrivedPainted: false,
-      exits: exitsOf(piece, at).map((e) => ({ dir: e.dir, to: indexOf.get(e.to)! })),
+      exits: links.get(piece)!.map((e) => ({ dir: e.dir, to: indexOf.get(e.to)!, way: e.way, lift: e.lift })),
       lastExit: -1,
       givers: [],
       lastGiver: -1,
+      made: 0,
+      empty: 0,
+      rested: 0,
       busy: 0,
       blocked: 0,
       idle: 0,
@@ -105,7 +132,8 @@ export function createSim(level: Level, placed: Piece[]): Sim {
     order,
     tick: 0,
     nextPart: 1,
-    delivered: 0,
+    delivered: level.docks.map(() => 0),
+    scrapped: 0,
     rejected: [],
     clockStart: null,
     lastChange: 0,
@@ -116,8 +144,36 @@ export function createSim(level: Level, placed: Piece[]): Sim {
 }
 
 function refill(sim: Sim, s: Station, t = 0) {
-  s.part = { id: sim.nextPart++, ...sim.level.supply }
+  const { kinds } = sim.level.sources[s.piece.slot ?? 0]
+  s.part = { id: sim.nextPart++, ...kinds[s.made++ % kinds.length] }
   s.t = t
+}
+
+/** Whether the part in a station is finished and may move on. */
+export const isDone = (s: Station) => !!s.part && s.t >= s.cycle && (s.piece.type !== 'assembler' || s.part.shape === 'crate')
+
+/** The outlet a finished part has to take. */
+const wayOf = (sim: Sim, s: Station): Way => {
+  const part = s.part!
+  if (s.piece.type === 'scanner') return part.cracked ? 'side' : 'front'
+  if (s.piece.type === 'sorter') return (sim.level.sortBy === 'box' ? part.shape === 'box' : part.paint === 'blue') ? 'front' : 'side'
+  return 'any'
+}
+
+const fits = (way: Way, exit: Way) => way === 'any' || exit === 'any' || way === exit
+
+/** Whether a station could take this very part now. */
+function hasRoom(sim: Sim, s: Station, part: Part): boolean {
+  switch (s.piece.type) {
+    case 'assembler':
+      return part.shape === 'box' ? !s.part : part.shape === 'sheet' && !s.lid
+    case 'buffer':
+      return (s.part ? 1 : 0) + s.queue.length < BUFFER_SIZE
+    case 'dock':
+      return !s.part && isOn(sim.level.docks[s.piece.slot ?? 0].rhythm, sim.tick)
+    default:
+      return !s.part
+  }
 }
 
 /** Moves the factory forward by exactly one step. Returns what happened, for sound and effects. */
@@ -126,90 +182,176 @@ export function step(sim: Sim): SimEvent[] {
   const events: SimEvent[] = []
   sim.tick++
 
-  sim.stations.forEach((s, i) => {
-    if (!s.part) {
-      if (s.started) s.idle++
-      return
-    }
-    if (s.t >= s.cycle) {
-      s.blocked++
-      return
-    }
-    s.t++
-    s.busy++
+  sim.stations.forEach((s, i) => advance(sim, s, i, events))
+  for (const i of sim.order) pull(sim, i, events)
+
+  const { docks } = sim.level
+  if (sim.level.sources.some((s) => !isOn(s.rhythm, sim.tick)) || docks.some((d) => !isOn(d.rhythm, sim.tick))) {
+    // Standing still during a planned pause is not being stuck.
     sim.lastChange = sim.tick
-    if (s.piece.type === 'press' && s.t === Math.round(s.cycle * PRESS_HIT)) {
-      s.part.shape = 'box'
-      events.push({ type: 'hit', station: i })
-    } else if (s.piece.type === 'painter' && s.t === Math.round(s.cycle * PAINT_AT)) {
-      s.part.paint = 'blue'
-      events.push({ type: 'paint', station: i })
-    } else if (s.piece.type === 'dock' && s.t === s.cycle) {
-      events.push(receive(sim, s, i))
-    }
-  })
-
-  for (const i of sim.order) pull(sim, i)
-
-  if (sim.delivered >= sim.level.order.perMinute) sim.status = 'met'
-  else if (sim.clockStart !== null && sim.tick - sim.clockStart >= MINUTE) sim.status = 'short'
-  else if (sim.clockStart === null && sim.tick >= NO_ARRIVAL_AFTER) sim.status = 'stuck'
-  else if (sim.tick - sim.lastChange >= STUCK_AFTER) sim.status = 'stuck'
+  }
+  if (sim.status === 'running') {
+    if (docks.every((d, i) => sim.delivered[i] >= d.perMinute)) sim.status = 'met'
+    else if (sim.clockStart !== null && sim.tick - sim.clockStart >= MINUTE) sim.status = 'short'
+    else if (sim.clockStart === null && sim.tick >= NO_ARRIVAL_AFTER) sim.status = 'stuck'
+    else if (sim.tick - sim.lastChange >= STUCK_AFTER) sim.status = 'stuck'
+  }
   if (sim.status !== 'running') events.push({ type: 'end', status: sim.status })
   return events
 }
 
+function advance(sim: Sim, s: Station, i: number, events: SimEvent[]) {
+  const { type } = s.piece
+  for (const q of s.queue) if (q.t < s.cycle) q.t++
+  const waits = !s.part || (type === 'assembler' && !s.lid && s.part.shape !== 'crate')
+  s.empty = s.part ? 0 : s.empty + 1
+  s.age++
+  s.lidAge++
+  if (waits) {
+    if (s.started) s.idle++
+    return
+  }
+  if (s.t >= s.cycle) {
+    s.blocked++
+    return
+  }
+  if (type === 'source' && !isOn(sim.level.sources[s.piece.slot ?? 0].rhythm, sim.tick)) {
+    s.idle++
+    return
+  }
+  s.t++
+  s.busy++
+  sim.lastChange = sim.tick
+  const part = s.part!
+  const at = (share: number) => s.t === Math.round(s.cycle * share)
+  if (type === 'press' && at(PRESS_HIT)) {
+    const flat = part.shape === 'sheet'
+    const worn = sim.level.wornPress
+    if (flat) s.made++
+    if (flat && worn && s.made % worn === 0) events.push({ type: 'miss', station: i })
+    else {
+      if (flat) part.shape = 'box'
+      events.push({ type: 'hit', station: i })
+    }
+  } else if (type === 'painter' && at(PAINT_AT)) {
+    part.paint = 'blue'
+    if (part.lid) part.lid = 'blue'
+    events.push({ type: 'paint', station: i })
+  } else if (type === 'assembler' && at(JOIN_AT)) events.push({ type: 'join', station: i })
+  else if (type === 'assembler' && at(1)) {
+    s.part = {
+      id: part.id,
+      shape: 'crate',
+      paint: part.paint,
+      lid: s.lid!.paint,
+      ...((part.cracked || s.lid!.cracked) && { cracked: true }),
+    }
+    s.lid = null
+  } else if (type === 'scanner' && at(0.5)) events.push({ type: part.cracked ? 'crack' : 'pass', station: i })
+  else if (type === 'bin' && at(1)) {
+    s.part = null
+    sim.scrapped++
+    events.push({ type: 'scrap', station: i })
+  } else if (type === 'dock' && at(1)) events.push(receive(sim, s, i))
+}
+
+const matches = (a: PartKind, b: PartKind) => a.shape === b.shape && a.paint === b.paint && (a.shape !== 'crate' || a.lid === b.lid)
+
 function receive(sim: Sim, dock: Station, i: number): SimEvent {
   const part = dock.part!
+  const slot = dock.piece.slot ?? 0
   dock.part = null
-  const { shape, paint } = sim.level.order
-  if (part.shape === shape && part.paint === paint) {
-    sim.delivered++
-    return { type: 'accept', station: i, count: sim.delivered }
+  if (!part.cracked && matches(part, sim.level.docks[slot].wants)) {
+    return { type: 'accept', station: i, count: ++sim.delivered[slot] }
   }
-  const seen = sim.rejected.find((r) => r.part.shape === part.shape && r.part.paint === part.paint)
+  const seen = sim.rejected.find((r) => r.dock === slot && matches(r.part, part) && !!r.part.cracked === !!part.cracked)
   if (seen) seen.count++
-  else sim.rejected.push({ part, count: 1 })
+  else sim.rejected.push({ dock: slot, part, count: 1 })
+  // The customer must never get a cracked part. That ends the run.
+  if (part.cracked) sim.status = 'spoiled'
   return { type: 'reject', station: i }
 }
 
-/** An empty station takes a finished part from a neighbour. Neighbours take turns. */
-function pull(sim: Sim, i: number) {
+/** A station with room takes a finished part from a neighbour. Neighbours take turns. */
+function pull(sim: Sim, i: number, events: SimEvent[]) {
   const taker = sim.stations[i]
-  if (taker.part || taker.givers.length === 0) return
   const n = taker.givers.length
-  for (let k = 1; k <= n; k++) {
-    const slot = (taker.lastGiver + k) % n
-    const giver = sim.stations[taker.givers[slot]]
-    if (!giver.part || giver.t < giver.cycle) continue
-    const exit = nextExit(sim, giver)
-    if (exit < 0 || giver.exits[exit].to !== i) continue
-
-    taker.part = giver.part
-    taker.t = 0
-    taker.from = giver.exits[exit].dir
-    taker.fromSource = giver.piece.type === 'source'
-    taker.arrivedPainted = giver.part.paint !== 'none'
-    taker.started = true
-    taker.lastGiver = slot
-    giver.lastExit = exit
-    giver.part = null
-    if (giver.piece.type === 'source') refill(sim, giver)
-    if (taker.piece.type === 'dock' && sim.clockStart === null) sim.clockStart = sim.tick
-    sim.lastChange = sim.tick
-    return
+  // An assembler may take a box and a lid in the same step.
+  for (let round = taker.piece.type === 'assembler' ? 2 : 1; round > 0; round--) {
+    let took = false
+    for (let k = 1; k <= n && !took; k++) {
+      const slot = (taker.lastGiver + k) % n
+      const giver = sim.stations[taker.givers[slot]]
+      if (!isDone(giver) || !hasRoom(sim, taker, giver.part!)) continue
+      const exit = nextExit(sim, giver)
+      if (exit < 0 || giver.exits[exit].to !== i) continue
+      hand(sim, giver, taker, exit)
+      taker.lastGiver = slot
+      if (taker.piece.type === 'arm') events.push({ type: 'lift', station: i })
+      took = true
+    }
+    if (!took) return
   }
 }
 
-/** The source feeds its sides in turn and skips a side that is full. */
+function hand(sim: Sim, giver: Station, taker: Station, exit: number) {
+  const part = giver.part!
+  const { dir, lift } = giver.exits[exit]
+  const entry: Entry = lift && taker.piece.type !== 'arm' ? 'lift' : giver.piece.type === 'source' ? 'source' : 'roll'
+  if (taker.piece.type === 'buffer' && taker.part) taker.queue.push({ part, t: 0 })
+  else if (taker.piece.type === 'assembler' && part.shape === 'sheet') {
+    taker.lid = part
+    taker.lidAge = 0
+    taker.lidFrom = dir
+    taker.lidEntry = entry
+  } else {
+    taker.part = part
+    taker.t = 0
+    taker.age = 0
+    taker.rested = taker.empty
+    taker.from = dir
+    taker.entry = entry
+    taker.arrivedPainted = part.paint !== 'none'
+  }
+  taker.started = true
+
+  giver.lastExit = exit
+  giver.part = null
+  if (giver.piece.type === 'source') refill(sim, giver)
+  const next = giver.queue.shift()
+  if (next) {
+    giver.part = next.part
+    giver.t = next.t
+    giver.age = 0
+  }
+  if (taker.piece.type === 'dock' && sim.clockStart === null) sim.clockStart = sim.tick
+  sim.lastChange = sim.tick
+}
+
+/** A piece with several outlets uses them in turn and skips one that is full. */
 function nextExit(sim: Sim, s: Station): number {
   const n = s.exits.length
+  const way = wayOf(sim, s)
   for (let k = 1; k <= n; k++) {
     const e = (s.lastExit + k) % n
-    if (!sim.stations[s.exits[e].to].part) return e
+    if (fits(way, s.exits[e].way) && hasRoom(sim, sim.stations[s.exits[e].to], s.part!)) return e
   }
   return -1
 }
+
+/** The direction the part in this station will leave in, for turning it the right way beforehand. */
+export function wayOutOf(sim: Sim, s: Station): Dir {
+  const n = s.exits.length
+  const way = s.part ? wayOf(sim, s) : 'front'
+  for (let k = 1; k <= n; k++) {
+    const e = s.exits[(s.lastExit + k + n) % n]
+    if (fits(way, e.way)) return e.dir
+  }
+  return s.piece.rot
+}
+
+/** Whether the finished part in this station has an outlet at all. */
+export const hasWayOut = (sim: Sim, s: Station) => s.exits.some((e) => fits(wayOf(sim, s), e.way))
 
 export const busyShare = (s: Station) => {
   const total = s.busy + s.blocked + s.idle

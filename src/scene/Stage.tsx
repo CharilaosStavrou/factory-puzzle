@@ -151,12 +151,7 @@ function connectEffects(fx: Particles) {
     const { speed } = useGame.getState()
     for (const e of events) {
       if (e.type === 'end') {
-        if (e.status === 'met')
-          celebrate(
-            fx,
-            sim.level.fixed.find((p) => p.type === 'dock')!,
-            later,
-          )
+        if (e.status === 'met') celebrate(fx, firstDock(sim.level.fixed), later)
         continue
       }
       const p = sim.stations[e.station].piece
@@ -167,9 +162,28 @@ function connectEffects(fx: Particles) {
         for (let i = 0; i < 9; i++) fx.chip(x, M.BELT_Y + 0.1, z, 2.4, 1.5, i % 3 ? '#ffb45a' : '#fff0c8', 0.034, 0.4)
         for (let i = 0; i < 4; i++) fx.puff(x, M.BELT_Y + 0.05, z, 1.8, '#cbb79c', 0.24, 0.3, 0.1)
       } else if (e.type === 'paint') sound.spray()
-      else if (e.type === 'accept') {
+      else if (e.type === 'lift') sound.lift()
+      else if (e.type === 'pass') sound.scan(true)
+      else if (e.type === 'miss') {
+        // The old press coughs instead of striking.
         const [x, z] = centreOf(p)
-        sound.accept(e.count, sim.level.order.perMinute)
+        sound.miss()
+        for (let i = 0; i < 7; i++) fx.puff(x, 0.9, z, 0.7, '#54504a', 0.42, 0.8, 1.3)
+      } else if (e.type === 'join') {
+        const [x, z] = centreOf(p)
+        sound.join()
+        for (let i = 0; i < 7; i++) fx.chip(x, 0.66, z, 1.5, 1, '#ffd27a', 0.035, 0.35)
+      } else if (e.type === 'crack') {
+        const [x, z] = centreOf(p)
+        sound.scan(false)
+        for (let i = 0; i < 6; i++) fx.puff(x, 0.7, z, 0.8, '#ff5a3a', 0.24, 0.45, 0.8)
+      } else if (e.type === 'scrap') {
+        const [x, z] = centreOf(p)
+        sound.scrap()
+        for (let i = 0; i < 6; i++) fx.chip(x, 0.35, z, 1, 1.7, M.COPPER, 0.05, 0.45)
+      } else if (e.type === 'accept') {
+        const [x, z] = centreOf(p)
+        sound.accept(e.count, sim.level.docks[p.slot ?? 0].perMinute)
         for (let i = 0; i < 5; i++) fx.chip(x, 0.35, z, 0.9, 2.4, '#ffd27a', 0.04, 0.45)
       } else if (e.type === 'reject') {
         const [x, z] = centreOf(p)
@@ -184,6 +198,8 @@ function connectEffects(fx: Particles) {
     timers.forEach(clearTimeout)
   }
 }
+
+const firstDock = (fixed: Piece[]) => fixed.find((p) => p.type === 'dock')!
 
 /** Metal shavings in the factory's own colours, thrown up from the dock. */
 function celebrate(fx: Particles, dock: Piece, later: (fn: () => void, ms: number) => void) {

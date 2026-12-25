@@ -58,3 +58,8 @@ export const WarnIcon = icon(<path d="M12 4 2.8 20h18.4zM12 10v4.5M12 17.2v.1" /
 export const StarIcon = icon(<path d="M12 2.6l2.8 6 6.5.8-4.8 4.5 1.3 6.5L12 17.2l-5.8 3.2 1.3-6.5L2.7 9.4l6.5-.8z" strokeWidth={1.6} />)
 export const StarFull = icon(<path d="M12 2.6l2.8 6 6.5.8-4.8 4.5 1.3 6.5L12 17.2l-5.8 3.2 1.3-6.5L2.7 9.4l6.5-.8z" />, true)
 export const CopyIcon = icon(<path d="M9 9h11v11H9zM5.5 15H4V4h11v1.5" />)
+export const CrateIcon = icon(<path d="M5 9h14v11H5zM3 5h18v4H3zM9 5v15M15 5v15" />)
+export const SheetIcon = icon(<path d="M3 13.5 9 8h12l-6 5.5zM3 13.5v2.5h12v-2.5M15 16l6-5.5V8" />)
+export const MapIcon = icon(<path d="M4 5h5v5H4zM15 14h5v5h-5zM9 7.5h4.5a2 2 0 0 1 2 2V14" />)
+export const BulbIcon = icon(<path d="M9 18h6M10 21h4M8.5 14.5A6 6 0 1 1 15.5 14.5c-.7.6-1 1.2-1 2v1.5h-5v-1.5c0-.8-.3-1.4-1-2z" />)
+export const LockIcon = icon(<path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" />)

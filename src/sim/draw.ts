@@ -1,4 +1,4 @@
-import { accepts, ahead, dirBetween, indexCells, inside, opposite, same, suggestRot, turn } from './grid'
+import { accepts, ahead, cellsOf, dirBetween, indexCells, inside, opposite, pieceAt, same, suggestRot, turn } from './grid'
 import type { Board, Cell, Dir, Piece } from './types'
 
 /** Extends a drawn path to `to`, one tile at a time. Going back over the path shortens it. */
@@ -18,14 +18,14 @@ export function extendPath(path: Cell[], to: Cell, board: Board): Cell[] {
   return out
 }
 
-/** Lays belts along a path. Machines on the way are left alone; belts are turned to follow it. */
-export function layBelts(pieces: Piece[], path: Cell[], firstId: number, fallback: Dir): Piece[] {
+/** Lays belts along a path. Machines and aisles on the way are left alone; belts are turned to follow it. */
+export function layBelts(pieces: Piece[], path: Cell[], firstId: number, fallback: Dir, aisles: Cell[] = []): Piece[] {
   let out = pieces
   let id = firstId
   const at = indexCells(pieces)
   path.forEach((cell, i) => {
     const there = at(cell)
-    if (there && there.type !== 'belt') return
+    if ((there && there.type !== 'belt') || aisles.some((a) => same(a, cell))) return
     const next = path[i + 1]
     const prev = path[i - 1]
     let rot: Dir
@@ -43,10 +43,19 @@ export function layBelts(pieces: Piece[], path: Cell[], firstId: number, fallbac
   return out
 }
 
-/** If the last belt would point past a dock right beside it, turn it to face the dock. */
+/** If the last belt would point past a dock or bin right beside it, turn it to face that. */
 function settleEnd(at: (c: Cell) => Piece | undefined, cell: Cell, rot: Dir): Dir {
   const front = at(ahead(cell, rot))
   if (front && accepts(front, ahead(cell, rot), rot)) return rot
-  for (const d of [turn(rot, 1), turn(rot, 3)]) if (at(ahead(cell, d))?.type === 'dock') return d
+  for (const d of [turn(rot, 1), turn(rot, 3)]) if (['dock', 'bin'].includes(at(ahead(cell, d))?.type ?? '')) return d
   return rot
+}
+
+/** Whether a drag that leaves a machine in direction `d` should carry on the line with a belt there. */
+export function leadsOut(piece: Piece, d: Dir, pieces: Piece[]): boolean {
+  if (piece.type === 'source' || piece.type === 'belt') return true
+  if (piece.type === 'dock' || piece.type === 'bin') return false
+  const outlets = piece.type === 'scanner' || piece.type === 'sorter' ? [piece.rot, turn(piece.rot, 1), turn(piece.rot, 3)] : [piece.rot]
+  const next = pieceAt(pieces, ahead(cellsOf(piece).at(-1)!, d))
+  return outlets.includes(d) && (!next || next.type === 'belt')
 }

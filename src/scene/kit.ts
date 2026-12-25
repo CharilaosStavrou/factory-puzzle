@@ -168,11 +168,11 @@ export function beltMaterial() {
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute vec2 aBelt; attribute vec2 iScroll; varying vec2 vBelt; varying vec2 vScroll;',
+        '#include <common>\nattribute vec2 aBelt; attribute vec4 iScroll; varying vec2 vBelt; varying vec4 vScroll;',
       )
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBelt = aBelt; vScroll = iScroll;')
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vBelt; varying vec2 vScroll;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vBelt; varying vec4 vScroll;\n${NOISE}`)
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -183,6 +183,8 @@ export function beltMaterial() {
         // Measured before the wrap, or every repeat would leave a dotted seam.
         float aa = min(fwidth(run)*1.2, .2);
         float arrow = smoothstep(.0, aa, chev-.36) * (1.-smoothstep(.0, aa, chev-.60)) * (1.-smoothstep(.20,.215,abs(vBelt.y)));
+        // Where a belt meets a machine that runs at another speed, the print fades out instead of being cut.
+        arrow *= mix(1., smoothstep(.02, .34, vBelt.x), vScroll.z) * mix(1., smoothstep(.02, .34, 1.-vBelt.x), vScroll.w);
         float dirt = fpNoise(vec3(along*9., vBelt.y*14., 3.));
         diffuseColor.rgb *= .75 + .5*dirt - .45*rib;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62,.50,.27)*(.65+.5*dirt), arrow*vScroll.y);`,

@@ -2,7 +2,7 @@
 
 A 3D browser puzzle game. Build a small production line, press Play and see if it meets the order.
 
-This is phase 1: source, belt, press, painter and dock, with 3 levels.
+This is phase 2: all pieces, and 15 levels in 3 halls. Progress and unfinished lines are saved in the browser.
 
 ## Play it locally
 
@@ -23,7 +23,7 @@ The result in `dist` is a static site. Vercel detects the project as Vite and ne
 
 `npm test` checks the simulation, the levels and the building rules.
 
-`npm run e2e` plays the production build in a real browser, with touch at phone size and with a mouse at laptop size.
+`npm run e2e` plays the production build in a real browser, with touch at phone size and with a mouse at laptop size. It also builds every level by hand from its stored layout.
 
 ## How it is put together
 
@@ -36,4 +36,12 @@ The result in `dist` is a static site. Vercel detects the project as Vite and ne
 
 ## Adding a level
 
-Add it to `src/levels/levels.ts` and its solutions to `src/levels/solutions.ts`. The tests then run both solutions and fail if a star cannot be earned.
+1. Write its idea in one sentence in `docs/levels.md`. If another level already teaches it, stop.
+2. Draw the floor in `src/levels/levels.ts`, with its hints and its best price and floor.
+3. Draw the first thing most players would build, and every layout that solves it, in `src/levels/solutions.ts`.
+
+The tests run all of them and fail if a star cannot be earned, if the first try already earns all three, or if two layouts are nearly the same.
+
+## Saves
+
+Saves are keyed by level id, never by number, and every entry is checked when it is read. `src/store/saves/v1.json` is a real save from the first version that had them. It must always load, so never edit it.

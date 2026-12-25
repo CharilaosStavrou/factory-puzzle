@@ -1,38 +1,64 @@
-import { LEVELS } from '../levels/levels'
+import { Fragment, type ReactNode } from 'react'
 import { wakeSound } from '../audio/sound'
 import { areaOf, costOf } from '../sim/grid'
-import { STARS } from '../sim/types'
+import { STARS, type PartKind } from '../sim/types'
 import { actions, levelOf, NO_STARS, shownPieces, useGame } from '../store/game'
-import { BoxIcon, CheckIcon, ClockIcon, CoinIcon, FloorIcon, GearIcon, MuteIcon, SoundIcon, StarFull, StarIcon, WarnIcon } from './icons'
+import {
+  BoxIcon,
+  BulbIcon,
+  CheckIcon,
+  ClockIcon,
+  CoinIcon,
+  CrateIcon,
+  FloorIcon,
+  GearIcon,
+  MapIcon,
+  MuteIcon,
+  SheetIcon,
+  SoundIcon,
+  StarFull,
+  StarIcon,
+  WarnIcon,
+} from './icons'
 
 export function TopBar() {
-  const levelIndex = useGame((s) => s.levelIndex)
-  const stars = useGame((s) => s.stars)
+  const index = useGame((s) => s.levelIndex)
+  const level = useGame(levelOf)
+  const won = useGame((s) => s.stars[level.id]) ?? NO_STARS
   const muted = useGame((s) => s.muted)
+  const hintsOpen = useGame((s) => s.hintsOpen)
+  // After two tries without the point of the level, the bulb asks for attention.
+  const offer = useGame((s) => s.tries >= 2 && s.hints === 0)
+  const n = STARS.filter((k) => won[k]).length
   return (
     <header className="topbar" data-edge="top">
-      <nav className="levels" aria-label="Levels">
-        {LEVELS.map((l, i) => {
-          const won = stars[l.id] ?? NO_STARS
-          const n = STARS.filter((k) => won[k]).length
-          return (
-            <button
-              key={l.id}
-              className="level"
-              aria-current={i === levelIndex ? 'page' : undefined}
-              aria-label={`Level ${i + 1}, ${l.name}, ${n} of 3 stars`}
-              onClick={() => {
-                wakeSound()
-                actions.openLevel(i)
-              }}
-            >
-              <b>{i + 1}</b>
-              <span className="pips">{STARS.map((k) => (won[k] ? <StarFull key={k} /> : <StarIcon key={k} />))}</span>
-            </button>
-          )
-        })}
-      </nav>
+      <button
+        className="level"
+        aria-label={`Level map. Now on level ${index + 1}, ${level.name}, ${n} of 3 stars`}
+        onClick={() => {
+          wakeSound()
+          useGame.setState({ panel: 'map' })
+        }}
+      >
+        <MapIcon />
+        <b>
+          {index + 1} <span>{level.name}</span>
+        </b>
+        <span className="pips">
+          {STARS.map((k) => (
+            <Fragment key={k}>{won[k] ? <StarFull /> : <StarIcon />}</Fragment>
+          ))}
+        </span>
+      </button>
       <div className="corner">
+        <button
+          className={offer ? 'round offer' : 'round'}
+          aria-label="Hint"
+          aria-expanded={hintsOpen}
+          onClick={() => (wakeSound(), hintsOpen ? useGame.setState({ hintsOpen: false }) : actions.hint())}
+        >
+          <BulbIcon />
+        </button>
         <button
           className="round"
           aria-label={muted ? 'Turn sound on' : 'Turn sound off'}
@@ -50,52 +76,77 @@ export function TopBar() {
 
 const clock = (seconds: number | null) => `0:${String(Math.max(0, 60 - (seconds ?? 0)) % 60).padStart(2, '0')}`
 
+const NAMES = { sheet: 'sheets', box: 'boxes', crate: 'crates' }
+export const goodsName = (p: PartKind) => `${p.paint === 'none' ? '' : `${p.paint} `}${NAMES[p.shape]}`
+
+export function Goods({ kind }: { kind: PartKind }) {
+  const Icon = { sheet: SheetIcon, box: BoxIcon, crate: CrateIcon }[kind.shape]
+  return (
+    <span className={`goods ${kind.paint}`}>
+      <Icon />
+    </span>
+  )
+}
+
 /** The job ticket: what to make, and what it may cost. During a run it becomes the scoreboard. */
 export function Ticket() {
   const level = useGame(levelOf)
   const cost = useGame((s) => costOf(shownPieces(s)))
   const area = useGame((s) => areaOf(shownPieces(s)))
-  const mode = useGame((s) => s.mode)
+  const running = useGame((s) => s.mode !== 'build')
   const live = useGame((s) => s.live)
-  const { order } = level
-  const what = `${order.paint === 'none' ? '' : `${order.paint} `}boxes`
-  const running = mode !== 'build'
+  const { docks } = level
+  const many = docks.length > 1
+  const made = (i: number) => live.delivered[i] ?? 0
+  const share = docks.reduce((n, d, i) => n + Math.min(made(i), d.perMinute), 0) / docks.reduce((n, d) => n + d.perMinute, 0)
+  const lost = useGame((s) => s.report !== null && s.report.status !== 'met')
+  const time = live.seconds === null ? 'Warming up' : `${live.seconds === 0 ? '1:00' : clock(live.seconds)} left`
+  const left = (
+    <small>
+      {running && !lost ? (
+        <>
+          <ClockIcon /> {time}
+        </>
+      ) : lost ? (
+        'in one minute'
+      ) : many ? (
+        'each, every minute'
+      ) : (
+        'every minute'
+      )}
+    </small>
+  )
   return (
-    <section className={running ? 'ticket running' : 'ticket'} data-edge="top" aria-label="Order">
+    <section className={`ticket ${running ? 'running' : ''} ${many ? 'many' : ''}`} data-edge="top" aria-label="Order">
       <span className="eyelet" />
-      <span className={`goods ${order.paint}`}>
-        <BoxIcon />
-      </span>
-      <div className="order">
-        <p className="what">
-          <strong key={running ? live.delivered : 'goal'}>
-            {running ? live.delivered : order.perMinute}
-            {running && <i>/{order.perMinute}</i>}
-          </strong>
-          <span>
-            {what}
-            <small>
-              {running ? (
-                <>
-                  <ClockIcon /> {live.seconds === null ? 'Warming up' : `${live.seconds === 0 ? '1:00' : clock(live.seconds)} left`}
-                </>
-              ) : (
-                'every minute'
-              )}
-            </small>
-          </span>
-        </p>
-      </div>
+      {docks.map((d, i) => (
+        <Fragment key={i}>
+          <Goods kind={d.wants} />
+          <p className="what">
+            <strong key={running ? made(i) : 'goal'}>
+              {running ? made(i) : d.perMinute}
+              {running && <i>/{d.perMinute}</i>}
+            </strong>
+            {!many && (
+              <span>
+                {goodsName(d.wants)}
+                {left}
+              </span>
+            )}
+          </p>
+        </Fragment>
+      ))}
+      <span className="rest">{many && <span className="what">{left}</span>}</span>
       <dl className="limits">
         <Limit label="Budget" icon={<CoinIcon />} value={cost} max={level.budget} />
         <Limit label="Floor" icon={<FloorIcon />} value={area} max={level.area} />
       </dl>
-      <span className="progress" style={{ transform: `scaleX(${running ? live.delivered / order.perMinute : 0})` }} />
+      <span className="progress" style={{ transform: `scaleX(${running ? share : 0})` }} />
     </section>
   )
 }
 
-function Limit({ label, icon, value, max }: { label: string; icon: React.ReactNode; value: number; max: number }) {
+function Limit({ label, icon, value, max }: { label: string; icon: ReactNode; value: number; max: number }) {
   const over = value > max
   return (
     <div className={over ? 'limit over' : 'limit'}>

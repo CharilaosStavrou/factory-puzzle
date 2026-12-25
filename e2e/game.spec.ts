@@ -1,51 +1,54 @@
 import type { Page } from '@playwright/test'
-import { LEVELS } from '../src/levels/levels'
-import { expect, test, type Player } from './player'
+import { readFileSync } from 'node:fs'
+import { HALLS, LEVELS } from '../src/levels/levels'
+import { placedOn } from '../src/levels/map'
+import { SOLUTIONS } from '../src/levels/solutions'
+import { store } from '../src/store/save'
+import { cardOf, expect, OPEN_ALL, test } from './player'
 
-const cardOf = (type: string) => new RegExp(`^${type}, \\d+`)
+const indexOf = (id: string) => LEVELS.findIndex((l) => l.id === id)
 
-async function place(player: Player, type: string, tile: [number, number]) {
-  await player.press(cardOf(type))
-  await player.tapTile(tile)
-}
-
-test('level 1 can be solved by following the highlights, and Play really runs', async ({ player }) => {
+test('level 1 shows the first belt and the first machine, then lets the player finish', async ({ player }) => {
   const { page } = player
-  await expect(page.getByRole('status').filter({ hasText: 'Drag a belt' })).toBeVisible()
-  await player.drag([0, 1], [5, 1])
-  expect(await player.line()).toEqual(['belt 1,1 >', 'belt 2,1 >', 'belt 3,1 >', 'belt 4,1 >'])
-
+  await expect(page.getByRole('status').filter({ hasText: 'Drag a belt out of the source' })).toBeVisible()
+  await player.drag([0, 1], [1, 1])
+  expect(await player.line()).toEqual(['belt 1,1 >'])
   await expect(page.getByRole('button', { name: cardOf('press') })).toHaveClass(/hint/)
-  await place(player, 'press', [2, 1])
-  expect(await player.line()).toEqual(['belt 1,1 >', 'press 2,1 >', 'belt 3,1 >', 'belt 4,1 >'])
+  await player.place('press', [2, 1])
+  // From here on nothing glows any more.
+  await expect(page.locator('.hint')).toHaveCount(0)
 
-  await expect(page.getByRole('button', { name: 'Play' })).toHaveClass(/hint/)
+  await player.drag([2, 1], [5, 1])
+  expect(await player.line()).toEqual(['belt 1,1 >', 'press 2,1 >', 'belt 3,1 >', 'belt 4,1 >'])
   await player.press('Play')
   await player.press('8×')
   // Watched all the way, not skipped: the count has to climb by itself.
-  await expect.poll(async () => (await player.state()).live.delivered, { timeout: 25_000 }).toBeGreaterThan(3)
+  await expect.poll(async () => (await player.state()).live.delivered[0], { timeout: 25_000 }).toBeGreaterThan(3)
   await expect(page.getByRole('heading', { name: 'Perfect line' })).toBeVisible({ timeout: 40_000 })
   await expect(page.getByText('Cycle time')).toBeVisible()
-  expect((await player.state()).stars['warm-up']).toEqual({ order: true, budget: true, area: true })
+  await expect(page.getByText('As good as our best layout.')).toBeVisible()
 })
 
-test('level 2: one painter fails and says why, a second one fixes it', async ({ player }) => {
+test('a lost run says so within seconds, and Fix it leads straight back', async ({ player }) => {
   const { page } = player
-  await player.press(/^Level 2/)
-  await player.settle()
+  await player.goTo(1)
   await player.drag([0, 2], [6, 2])
-  await place(player, 'painter', [1, 2])
+  await player.place('painter', [1, 2])
+  const started = Date.now()
   await player.press('Play')
-  await expect.poll(async () => (await player.state()).live.delivered, { timeout: 30_000 }).toBeGreaterThan(0)
-  await player.press('Skip to result')
-  await expect(page.getByRole('heading', { name: 'Not enough yet' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Too slow' })).toBeVisible({ timeout: 15_000 })
+  // The game itself allows 6 seconds. The rest is the slow test machine.
+  expect(Date.now() - started).toBeLessThan(12_000)
+  await expect(page.getByText('12 of 20')).toBeVisible()
   await expect(page.getByText('The painter was busy 100% of the time, so parts piled up in front of it.')).toBeVisible()
   await expect(page.getByText('Parallel machines')).toHaveCount(0)
 
-  await player.press('Fix the line')
+  await player.press('Fix it')
+  expect((await player.state()).marks).toHaveLength(1)
   await player.settle()
   await player.drag([0, 2], [0, 1], [3, 1], [3, 2])
-  await place(player, 'painter', [1, 1])
+  await player.place('painter', [1, 1])
+  expect((await player.state()).marks).toEqual([])
   await player.press('Play')
   await player.press('Skip to result')
   await expect(page.getByRole('heading', { name: 'Perfect line' })).toBeVisible()
@@ -72,12 +75,19 @@ test('pieces can be dragged in, moved, rotated, deleted, undone and redone', asy
   expect(await player.line()).toEqual(['press 3,2 >'])
   await key('Control+Shift+z', 'Redo')
   expect(await player.line()).toEqual(['press 3,2 v'])
+  await player.dragFromTray(cardOf('belt'), [1, 0])
+  expect(await player.line()).toContain('belt 1,0 v')
 })
 
 test('a machine cannot be dropped on another machine', async ({ player }) => {
-  await place(player, 'press', [2, 0])
+  await player.place('press', [2, 0])
+  // Tapped first, so the drag moves it even toward its outlet.
+  await player.tapTile([4, 2])
+  await player.tapTile([2, 0])
   await player.drag([2, 0], [5, 1])
   expect(await player.line()).toEqual(['press 2,0 >'])
+  await player.drag([2, 0], [4, 0])
+  expect(await player.line()).toEqual(['press 4,0 >'])
 })
 
 test('stopping is instant and keeps the line', async ({ player }) => {
@@ -92,6 +102,92 @@ test('stopping is instant and keeps the line', async ({ player }) => {
   else await page.keyboard.press('Space')
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible()
   expect(await player.line()).toHaveLength(4)
+})
+
+test('unfinished lines and stars are still there after a reload', async ({ player }) => {
+  const { page } = player
+  await player.drag([0, 1], [5, 1])
+  await player.place('press', [2, 1])
+  await player.press('Play')
+  await player.press('Skip to result')
+  await expect(page.getByRole('heading', { name: 'Perfect line' })).toBeVisible()
+  await player.press('Next level')
+  await player.settle()
+  await player.drag([0, 2], [3, 2])
+  const line = await player.line()
+  await page.reload()
+  await player.ready()
+  expect((await player.state()).levelIndex).toBe(1)
+  expect(await player.line()).toEqual(line)
+  await player.goTo(0)
+  expect(await player.line()).toHaveLength(4)
+  await expect(page.getByRole('button', { name: /Now on level 1, Warm-up, 3 of 3 stars/ })).toBeVisible()
+})
+
+test.describe('with a save from the first version that could save', () => {
+  test.use({ save: readFileSync('src/store/saves/v1.json', 'utf8') })
+  test('stars, settings and the unfinished line all load', async ({ player }) => {
+    const s = await player.state()
+    expect([s.levelIndex, s.muted, s.speed]).toEqual([1, true, 8])
+    expect(await player.line()).toEqual(['belt 0,1 >', 'painter 1,1 >', 'belt 3,1 v', 'painter 1,2 >'])
+    await player.press(/^Level map/)
+    await expect(player.page.getByRole('button', { name: 'Level 1, Warm-up, 3 of 3 stars, new: press' })).toBeVisible()
+  })
+})
+
+test.describe('with a damaged save', () => {
+  test.use({ save: '{"v":1,"stars":[],"layouts":{"warm-up":[["press",2,1,0],"?",["press",99,1,0]]},"last":7' })
+  test('the game starts fresh instead of breaking', async ({ player }) => {
+    expect((await player.state()).levelIndex).toBe(0)
+    await expect(player.page.getByRole('button', { name: 'Play' })).toBeVisible()
+  })
+})
+
+test('the map keeps later levels closed until orders are met', async ({ player }) => {
+  const { page } = player
+  await player.press(/^Level map/)
+  await expect(page.getByRole('heading', { name: HALLS[2].name })).toBeAttached()
+  await page.getByRole('button', { name: 'Level 3, Mind the gap, locked, new: robot arm' }).click({ force: true })
+  await expect(page.getByRole('dialog', { name: 'Level map' })).toBeVisible()
+  await player.press(/^Level 2,/)
+  await expect(page.getByRole('dialog', { name: 'Level map' })).toHaveCount(0)
+  expect((await player.state()).levelIndex).toBe(1)
+})
+
+test.describe('with every level open', () => {
+  test.use({ save: OPEN_ALL })
+
+  test('hints come one at a time and never cover the floor', async ({ player }) => {
+    const { page } = player
+    const level = LEVELS[indexOf('cracked')]
+    await player.goTo(indexOf('cracked'))
+    await player.press('Hint')
+    await expect(page.getByText(level.hints.where.text)).toBeVisible()
+    await expect(page.getByText(level.hints.idea)).toHaveCount(0)
+    await player.press('Which idea?')
+    await player.press('Which piece?')
+    await expect(page.getByText(level.hints.piece.text)).toBeVisible()
+    await player.settle()
+    expect(await covered(page, level.board.cols, level.board.rows)).toEqual([])
+    await player.press('Try it')
+    await expect(page.getByRole('button', { name: 'Play' })).toBeVisible()
+  })
+
+  test('after two tries, Tight budget says that the order can change', async ({ player }) => {
+    const { page } = player
+    const level = LEVELS[indexOf('tight-budget')]
+    await player.goTo(indexOf('tight-budget'))
+    await player.drag([0, 3], [6, 3], [6, 1])
+    const thought = page.getByText('The order of the machines can change.')
+    for (const shown of [0, 1]) {
+      await player.press('Play')
+      await player.press('Skip to result')
+      await expect(page.getByRole('region', { name: 'Result' })).toBeVisible()
+      await expect(thought).toHaveCount(shown)
+      await player.press('Fix it')
+    }
+    expect(level.nudge).toBe('The order of the machines can change.')
+  })
 })
 
 /** Lists tiles whose corners are hidden by a panel or fall off the screen. */
@@ -118,25 +214,78 @@ const covered = (page: Page, cols: number, rows: number) =>
     [cols, rows],
   )
 
-for (const [i, { name, board }] of LEVELS.entries()) {
-  test(`panels never cover a tile of ${name}, before, during and after a run`, async ({ player }) => {
-    const { page } = player
-    if (i) await player.press(new RegExp(`^Level ${i + 1}`))
-    await player.settle()
-    expect(await covered(page, board.cols, board.rows), 'while building').toEqual([])
-    await player.press('Play')
-    await player.settle()
-    expect(await covered(page, board.cols, board.rows), 'while running').toEqual([])
-    // An empty floor ends by itself after a moment, with a reason.
-    await expect(page.getByText('Nothing left the source, because no belt starts next to it.')).toBeVisible()
-    await player.settle()
-    expect(await covered(page, board.cols, board.rows), 'with the result').toEqual([])
+for (const [h, hall] of HALLS.entries()) {
+  test.describe(hall.name, () => {
+    test.use({ save: OPEN_ALL })
+    test(`panels never cover a tile in the ${hall.name}`, async ({ player }) => {
+      const { page } = player
+      for (const [i, { name, board, hall: of }] of LEVELS.entries()) {
+        if (of !== h) continue
+        await player.goTo(i)
+        expect(await covered(page, board.cols, board.rows), `${name} while building`).toEqual([])
+        await player.press('Play')
+        await player.settle()
+        expect(await covered(page, board.cols, board.rows), `${name} while running`).toEqual([])
+        await expect(page.getByRole('region', { name: 'Result' })).toBeVisible()
+        await player.settle()
+        expect(await covered(page, board.cols, board.rows), `${name} with the verdict`).toEqual([])
+      }
+    })
   })
 }
 
+const last = LEVELS.at(-1)!
+const finished = JSON.stringify({
+  v: 1,
+  stars: { [last.id]: { order: true, budget: true, area: true } },
+  layouts: { [last.id]: store(placedOn(last, SOLUTIONS[last.id].layouts[0].map)) },
+  last: last.id,
+})
+
+test.describe('the longest verdict', () => {
+  test.use({ save: finished })
+  test('the longest verdict fits the screen, also in a low window', async ({ player }) => {
+    const { page, touch } = player
+    for (const size of touch
+      ? [null]
+      : [
+          { width: 1280, height: 720 },
+          { width: 960, height: 600 },
+        ]) {
+      if (size) await page.setViewportSize(size)
+      await player.settle()
+      await player.press('Play')
+      await player.press('Skip to result')
+      await expect(page.getByText('As good as our best layout.')).toBeVisible()
+      await player.settle()
+      // The floor is still in view, and most of it above the sheet.
+      const [near, far] = [await player.at([0, 2]), await player.at([6, 2])]
+      expect(near && far).toBeTruthy()
+      expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName, [(near.x + far.x) / 2, (near.y + far.y) / 2])).toBe(
+        'CANVAS',
+      )
+      // Everything must be on top and inside the window: title, comparison and both buttons.
+      const hidden = await page.evaluate(() =>
+        [...document.querySelectorAll('.result h2, .result .stars, .result .compare tbody, .result button')]
+          .filter((el) => {
+            const r = el.getBoundingClientRect()
+            return [r.top + 3, r.bottom - 3].some(
+              (y) => !el.closest('.result')!.contains(document.elementFromPoint(r.left + r.width / 2, y)),
+            )
+          })
+          .map((el) => el.textContent),
+      )
+      expect(hidden).toEqual([])
+      await player.press('Back to the line')
+    }
+  })
+})
+
 test('zooms in, and a two-finger pinch never leaves a stray piece', async ({ player }) => {
-  const width = async () =>
-    (await player.at([1, 1])).x - (await player.at([0, 1])).x + (await player.at([0, 1])).y - (await player.at([1, 1])).y
+  const width = async () => {
+    const [a, b] = [await player.at([0, 1]), await player.at([1, 1])]
+    return Math.hypot(a.x - b.x, a.y - b.y)
+  }
   const before = await width()
   await player.press(cardOf('belt'))
   await player.zoom()
