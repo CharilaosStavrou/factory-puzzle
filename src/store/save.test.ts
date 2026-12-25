@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { LEVELS } from '../levels/levels'
 import { placedOn } from '../levels/map'
 import { SOLUTIONS } from '../levels/solutions'
-import { decode, EMPTY, encode, restore, store } from './save'
+import { decode, EMPTY, encode, renew, restore, store } from './save'
 
 /** A sample in the format of the first version that could save. Never edit it: real players have saves like it. */
 const old = readFileSync(new URL('./saves/v1.json', import.meta.url), 'utf8')
@@ -23,6 +23,41 @@ describe('old saves', () => {
     const again = decode(encode(decode(old)))
     expect(again.stars['retired-level'].order).toBe(true)
     expect(again.layouts['retired-level']).toHaveLength(2)
+  })
+})
+
+/** Written by the finished Phase 2 of the game while levels 3, 6, 9 and 12 were played to three stars. */
+const phase2 = decode(readFileSync(new URL('./saves/phase2.json', import.meta.url), 'utf8'))
+const rebuilt = ['mind-the-gap', 'coffee-break', 'trucks-away', 'skip-the-queue']
+
+describe('records of rebuilt levels', () => {
+  const { progress, renewed } = renew(phase2, LEVELS)
+
+  it('keep every star', () => {
+    expect(progress.stars).toEqual(phase2.stars)
+    for (const id of rebuilt) expect(progress.stars[id]).toEqual({ order: true, budget: true, area: true })
+  })
+
+  it('clear a line that no longer fits, keep one that does, and only trust records that still hold', () => {
+    expect(progress.layouts['mind-the-gap']).toEqual([])
+    expect(progress.layouts['coffee-break']).toEqual([])
+    // Same floor, but the truck has another timetable: the line stays, its record does not.
+    expect(progress.layouts['trucks-away']).toEqual(phase2.layouts['trucks-away'])
+    expect(rebuilt.filter((id) => progress.best[id])).toEqual(['skip-the-queue'])
+    expect(progress.best['skip-the-queue']).toEqual({ cost: 150, area: 8 })
+    expect(renewed.sort()).toEqual(['coffee-break', 'mind-the-gap', 'trucks-away'])
+  })
+
+  it('leave every other level alone', () => {
+    const others = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([id]) => !rebuilt.includes(id)))
+    expect(others(progress.best)).toEqual(others(phase2.best))
+    expect(others(progress.layouts)).toEqual(others(phase2.layouts))
+  })
+
+  it('are checked once, not on every visit', () => {
+    const again = renew(decode(encode(progress)), LEVELS)
+    expect(again.renewed).toEqual([])
+    expect(again.progress).toEqual(progress)
   })
 })
 

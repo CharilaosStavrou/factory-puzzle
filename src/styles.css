@@ -80,7 +80,7 @@ kbd {
   inset: 0;
   pointer-events: none;
   display: grid;
-  grid-template: auto auto 1fr auto / minmax(0, 1fr);
+  grid-template: auto auto auto 1fr auto / minmax(0, 1fr);
   padding: calc(10px + var(--safe-t)) 10px calc(10px + var(--safe-b));
   gap: 8px;
 }
@@ -317,10 +317,128 @@ kbd {
   transition: transform 0.25s ease-out;
 }
 
+/* The plan of all stops: one line per machine, hatched where it stands still. */
+.plan {
+  position: relative;
+  justify-self: center;
+  width: 100%;
+  max-width: 560px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 8px;
+  padding: 5px 10px 3px;
+  border-radius: 8px;
+  color: var(--chalk);
+  background: #14191cf0;
+  box-shadow:
+    inset 0 1px 0 #ffffff1c,
+    0 0 0 1px #0009;
+  font-size: 14px;
+  line-height: 1;
+  --row: 15px;
+}
+
+.plan .names,
+.plan .chart {
+  position: relative;
+  display: grid;
+  grid-auto-rows: var(--row);
+  row-gap: 2px;
+}
+
+.plan .names {
+  font-weight: 700;
+  white-space: nowrap;
+  align-items: center;
+}
+
+.plan small {
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--dust);
+}
+
+.plan .stop,
+.plan .pause {
+  position: relative;
+  border-radius: 3px;
+  /* Work is a quiet line, every tenth second is marked. */
+  background:
+    linear-gradient(#4fae7f, #4fae7f) 0 50% / 100% 2px no-repeat,
+    repeating-linear-gradient(90deg, #ffffff30 0 1px, #0000 1px 12.5%),
+    #0b0f11;
+}
+
+.plan i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  overflow: hidden;
+  border-radius: 3px;
+  font: 800 14px/1 var(--tall);
+  color: #fff;
+  text-shadow:
+    0 0 3px #000,
+    0 0 2px #000;
+  background: repeating-linear-gradient(-50deg, #d2472b 0 5px, #a8341d 5px 9px);
+}
+
+.plan .pause i {
+  background: repeating-linear-gradient(50deg, #55707f 0 5px, #435b68 5px 9px);
+}
+
+.plan i svg {
+  font-size: 11px;
+  stroke-width: 3;
+}
+
+.plan .axis {
+  position: relative;
+  color: var(--dust);
+}
+
+.plan .axis small {
+  position: absolute;
+  transform: translateX(-50%);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan .needle {
+  position: absolute;
+  inset: -2px auto 12px 0;
+  width: 2px;
+  background: var(--signal);
+  box-shadow: 0 0 0 1px #000a;
+}
+
+.plan .needle::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  top: -2px;
+  border: 4px solid #0000;
+  border-top: 6px solid var(--signal);
+}
+
+/* Only for screen readers. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* ------------------------------------------------------------ bottom */
 
 .foot {
-  grid-row: 4;
+  grid-row: 5;
   display: grid;
   justify-items: center;
   gap: 10px;
@@ -821,6 +939,18 @@ h2 {
   text-wrap: balance;
 }
 
+.spot {
+  margin-top: 8px;
+  font-size: 18px;
+  font-weight: 640;
+  line-height: 1.25;
+  color: #9fe8c4;
+}
+
+.spot svg {
+  vertical-align: -0.12em;
+}
+
 .idea {
   margin-top: 10px;
   padding: 9px 14px;
@@ -1033,6 +1163,7 @@ textarea {
 }
 
 .map > header,
+.today,
 .hall {
   width: 100%;
   max-width: 1040px;
@@ -1062,6 +1193,164 @@ textarea {
   font-size: 22px;
 }
 
+/* Today's puzzle: a leaf of a tear-off calendar, and one button. */
+.today {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 14px 11px 16px;
+  border-radius: 6px;
+  color: var(--ink);
+  background: linear-gradient(100deg, #f1e2bd, #e5d1a0 70%, #dbc48d);
+}
+
+.today .leaf {
+  display: grid;
+  justify-items: center;
+  width: 58px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #fffaf0;
+  box-shadow:
+    0 1px 0 #fff,
+    0 3px 7px #4a310c66;
+  transform: rotate(-3deg);
+}
+
+.today .leaf small {
+  width: 100%;
+  padding: 3px 0 2px;
+  text-align: center;
+  font-weight: 760;
+  font-size: 15px;
+  line-height: 1;
+  color: #fff;
+  background: var(--halt);
+}
+
+.today .leaf b {
+  font: 850 40px/0.95 var(--tall);
+  padding: 4px 0 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.today h3 {
+  font: 820 25px/1.05 var(--tall);
+}
+
+.today p {
+  font-size: 16.5px;
+  line-height: 1.2;
+}
+
+.today .soft {
+  color: #6b5736;
+  font-size: 15.5px;
+}
+
+.today .main {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 92px;
+  min-height: 52px;
+  padding: 6px 14px 5px;
+  border-radius: 11px;
+  font-weight: 780;
+  font-size: 19px;
+  line-height: 1.1;
+  color: #fff8e8;
+  background: linear-gradient(#27a871, #178554);
+  box-shadow:
+    inset 0 1px 0 #ffffff55,
+    0 3px 0 #0c5233;
+}
+
+.today .main:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #0c5233;
+}
+
+.today .pips {
+  color: #ffffff9c;
+  font-size: 15px;
+}
+
+.today .pips svg[fill='currentColor'] {
+  color: #ffd35c;
+}
+
+.result .soft {
+  margin-top: 8px;
+  font-size: 16px;
+  color: var(--dust);
+}
+
+.result .soft svg,
+.buttons .main svg,
+.acts svg {
+  vertical-align: -0.14em;
+}
+
+/* The share card is shown whole, next to its buttons where there is room. */
+.share canvas {
+  justify-self: center;
+  width: auto;
+  height: min(56dvh, 560px);
+  aspect-ratio: 9 / 16;
+  border-radius: 10px;
+  box-shadow: 0 6px 24px #0009;
+}
+
+.acts {
+  display: grid;
+  gap: 9px;
+  align-content: center;
+}
+
+.acts button {
+  min-height: 48px;
+  border-radius: 11px;
+  font-weight: 720;
+  font-size: 18px;
+}
+
+.acts .main {
+  color: var(--ink);
+  background: linear-gradient(#ffcf55, #e5a314);
+  box-shadow:
+    inset 0 1px 0 #fff8,
+    0 3px 0 #8d6206;
+}
+
+.acts .plain {
+  background: #ffffff17;
+}
+
+.acts .note {
+  text-align: center;
+}
+
+@media (min-width: 560px) {
+  .dialog.share {
+    width: min(660px, calc(100vw - 20px));
+  }
+
+  .share .inner {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 24px;
+  }
+
+  .share header {
+    grid-column: 1 / -1;
+  }
+
+  .share canvas {
+    height: min(74dvh, 620px);
+  }
+}
+
 /* Each hall is drawn on the sheet that lies on its workbench. */
 .hall {
   position: relative;
@@ -1088,6 +1377,12 @@ textarea {
   --line: #d9d3ff5c;
   background-color: #37345a;
   background-image: linear-gradient(#d9d3ff17 1px, #0000 1px), linear-gradient(90deg, #d9d3ff17 1px, #0000 1px);
+}
+
+.hall-3 {
+  --line: #ffdcb35c;
+  background-color: #5b3325;
+  background-image: linear-gradient(#ffdcb317 1px, #0000 1px), linear-gradient(90deg, #ffdcb317 1px, #0000 1px);
 }
 
 .hall h3 {
@@ -1307,6 +1602,17 @@ textarea {
     grid-area: 3 / 1 / 4 / 4;
   }
 
+  /* There is room beside the board, and the board keeps its height. */
+  .plan {
+    grid-area: 2 / 1;
+    width: 268px;
+    align-self: start;
+    justify-self: start;
+    padding: 9px 12px 6px;
+    margin-top: 6px;
+    --row: 19px;
+  }
+
   .tray {
     width: auto;
     max-width: none;
@@ -1424,6 +1730,12 @@ textarea {
     line-height: 1.2;
   }
 
+  .spot {
+    margin-top: 4px;
+    font-size: 16px;
+    line-height: 1.15;
+  }
+
   .idea {
     margin-top: 6px;
     padding: 5px 11px;
@@ -1485,6 +1797,10 @@ textarea {
     display: none;
   }
 
+  .level:has(b.day) > svg {
+    display: none;
+  }
+
   .level,
   .round {
     height: 40px;
@@ -1505,6 +1821,16 @@ textarea {
     gap: 7px;
     clip-path: none;
     border-radius: 8px;
+  }
+
+  .plan {
+    grid-area: 2 / 1;
+    align-self: start;
+    justify-self: start;
+    max-width: 400px;
+    padding: 3px 8px 1px;
+    font-size: 13px;
+    --row: 12px;
   }
 
   .eyelet,
@@ -1613,6 +1939,21 @@ textarea {
   .result .why,
   .result .idea {
     line-height: 1.15;
+  }
+
+  .spot {
+    margin-top: 3px;
+    font-size: 14.5px;
+    line-height: 1.1;
+  }
+
+  /* The fullest verdict of all: here the stars already say what the caption would. */
+  .result:has(.spot) .compare caption {
+    display: none;
+  }
+
+  .result:has(.spot) .stars .star {
+    font-size: 24px;
   }
 
   .result .buttons button {
@@ -1763,6 +2104,12 @@ textarea {
     width: 38px;
     height: 38px;
     font-size: 25px;
+  }
+
+  .plan {
+    padding: 4px 8px 1px;
+    font-size: 13px;
+    --row: 13px;
   }
 
   .what strong {

@@ -1,7 +1,7 @@
 import { TICKS } from '../sim/catalog'
 import { forecast, slowest, type Forecast } from '../sim/report'
 import { createSim, step, type Sim, type SimEvent } from '../sim/sim'
-import { actions, levelOf, useGame } from './game'
+import { actions, levelOf, STRESS_FLOOR, useGame } from './game'
 
 /** Seconds to enjoy the last box before the result appears. */
 const CHEER = 1.5
@@ -63,7 +63,7 @@ class Runner {
       this.after(sim, events)
     } else if (known.report.status === 'met') this.rest -= dt
     // The performance test only needs a busy floor. Its order can never be met.
-    if (mode !== 'run' || useGame.getState().levelIndex < 0) return
+    if (mode !== 'run' || useGame.getState().levelIndex === STRESS_FLOOR) return
     // Nobody waits for the end of a minute that is already lost.
     if (known.tellAt !== null) {
       if (sim.tick >= known.tellAt || this.watched >= PATIENCE) actions.finish(known.report)
@@ -100,5 +100,5 @@ export const runner = new Runner()
 useGame.subscribe((s, prev) => {
   if (s.mode === 'run' && prev.mode !== 'run') runner.start()
   else if (s.mode === 'build' && prev.mode !== 'build') runner.clear()
-  else if (s.levelIndex !== prev.levelIndex) runner.clear()
+  else if (levelOf(s) !== levelOf(prev)) runner.clear()
 })

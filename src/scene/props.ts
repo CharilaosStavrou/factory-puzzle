@@ -192,15 +192,55 @@ function testTools(k: Kit, halfW: number, halfD: number, y: number) {
   for (let i = 0; i < 12; i++) k.box([0.008, 0.004, i % 4 ? 0.04 : 0.07], dark, [cx + 0.12 + i * 0.04, y + 0.047, cz - 0.02], 0)
 }
 
+/** A toolbox tray, spanners from large to small, a spare gear and a pressure gauge, for the hall where things are mended. */
+function repairTools(k: Kit, halfW: number, halfD: number, y: number) {
+  const red: Finish = { color: '#a8321d', rough: 0.32, metal: 0.15, wear: 0.6 }
+  // The open drawer of a toolbox, with sockets in a row.
+  const [bx, bz] = [halfW + 0.98, halfD * 0.1]
+  k.box([0.86, 0.05, 1.7], red, [bx, y + 0.03, bz], 0.02)
+  for (const [w, d, dx, dz] of [
+    [0.05, 1.7, -0.41, 0],
+    [0.05, 1.7, 0.41, 0],
+    [0.86, 0.05, 0, -0.83],
+    [0.86, 0.05, 0, 0.83],
+  ])
+    k.box([w, 0.2, d], red, [bx + dx, y + 0.1, bz + dz], 0.018)
+  for (let i = 0; i < 5; i++) {
+    const r = 0.07 + i * 0.018
+    const z = bz - 0.62 + i * 0.29
+    k.cyl(r, r, 0.17, steel, [bx - 0.18, y + 0.13, z], [0, 0, 0], 22)
+    k.cyl(r * 0.6, r * 0.6, 0.174, dark, [bx - 0.18, y + 0.13, z], [0, 0, 0], 6)
+    k.box([0.3, 0.035, 0.07], brass, [bx + 0.17, y + 0.075, z], 0.015)
+  }
+  // Two spanners.
+  wrench(k, [halfW * 0.5, y + 0.03, halfD + 0.62], 0.12)
+  wrench(k, [-halfW - 0.72, y + 0.03, halfD * 0.35 + 0.42], 1.75)
+  // A worn gear next to its new twin.
+  gear(k, [-halfW - 0.98, y + 0.055, -halfD * 0.5 - 0.4], 0.4, 14, { color: '#6b4a35', rough: 0.75, metal: 0.4 })
+  gear(k, [-halfW - 0.62, y + 0.055, -halfD * 0.5 + 0.28], 0.3, 14, brass)
+  // Pressure gauge.
+  const [gx, gz] = [halfW * 0.62, -halfD - 0.8]
+  k.cyl(0.36, 0.38, 0.2, brass, [gx, y + 0.1, gz], [0, 0, 0], 36)
+  k.cyl(0.31, 0.31, 0.01, { color: '#efe6cf', rough: 0.35, metal: 0 }, [gx, y + 0.205, gz], [0, 0, 0], 36)
+  for (let i = 0; i < 9; i++) {
+    const a = -2.2 + i * 0.55
+    k.box([0.02, 0.004, 0.06], dark, [gx + Math.sin(a) * 0.25, y + 0.212, gz - Math.cos(a) * 0.25], 0, [0, -a, 0])
+  }
+  k.box([0.026, 0.006, 0.26], { color: '#b5341d', rough: 0.4, metal: 0 }, [gx + 0.07, y + 0.216, gz - 0.07], 0, [0, -0.78, 0])
+  k.cyl(0.04, 0.04, 0.02, dark, [gx, y + 0.216, gz], [0, 0, 0], 16)
+  screw(k, halfW * 0.5 + 1.2, y, halfD + 0.5, 0.6)
+}
+
 /**
  * Tools left around the plate. Placed relative to the plate as the camera sees it, so tall and wide
  * screens both get a framed picture.
  */
-export function benchProps(halfW: number, halfD: number, hall: 0 | 1 | 2) {
+export function benchProps(halfW: number, halfD: number, hall: 0 | 1 | 2 | 3) {
   const k = new Kit()
   const y = -0.27
   if (hall === 1) assemblyTools(k, halfW, halfD, y)
   if (hall === 2) testTools(k, halfW, halfD, y)
+  if (hall === 3) repairTools(k, halfW, halfD, y)
   if (hall === 0) {
     wrench(k, [halfW + 0.95, y + 0.03, 0.35], 1.32)
     screw(k, halfW * 0.55, y, halfD + 0.62, 0.7)

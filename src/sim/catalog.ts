@@ -35,6 +35,11 @@ export const CATALOG: Record<PieceType, Spec> = {
   sorter: spec('sorter', 80, 1),
 }
 
+/** Extra steps an arm needs for every aisle tile it reaches across, after the first one. */
+export const WIDE = 2 * TICKS
+/** An arm reaches across at most this many aisle tiles. */
+export const MAX_REACH = 2
+
 /** Parts a buffer holds. Everything else holds one. */
 export const BUFFER_SIZE = 6
 

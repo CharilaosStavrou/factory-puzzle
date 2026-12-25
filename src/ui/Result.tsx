@@ -4,7 +4,9 @@ import { LEVELS } from '../levels/levels'
 import type { Report } from '../sim/report'
 import { STARS, type Star } from '../sim/types'
 import { actions, levelOf, NO_STARS, nudgeOf, useGame } from '../store/game'
-import { BulbIcon, CheckIcon, CoinIcon, CrossIcon, FloorIcon, StarFull, StarIcon } from './icons'
+import { DAYS } from '../daily/day'
+import { DailyNotes } from './Daily'
+import { BulbIcon, CheckIcon, CoinIcon, CrossIcon, FloorIcon, ShareIcon, StarFull, StarIcon } from './icons'
 
 const LABEL: Record<Star, string> = { order: 'Order', budget: 'Budget', area: 'Floor' }
 
@@ -28,7 +30,8 @@ function Sheet({ report }: { report: Report }) {
   const nudge = useGame(nudgeOf)
   const met = report.status === 'met'
   const all = STARS.every((k) => earned[k])
-  const next = index + 1 < LEVELS.length
+  const daily = useGame((s) => s.daily)
+  const next = !daily && index + 1 < LEVELS.length
 
   useEffect(() => {
     if (!met) return
@@ -62,6 +65,11 @@ function Sheet({ report }: { report: Report }) {
       </ul>
       {!met && !all && <p className="rule">Stars count once the order is met.</p>}
       <p className="why">{report.sentence}</p>
+      {report.why && (
+        <p className="spot">
+          <CheckIcon /> {report.why.text}
+        </p>
+      )}
       {nudge && (
         <p className="nudge">
           <BulbIcon /> {nudge}
@@ -73,6 +81,7 @@ function Sheet({ report }: { report: Report }) {
         </p>
       )}
       {all && met && <Compare />}
+      {met && daily && <DailyNotes count={DAYS} />}
       <div className="buttons">
         <button className={met ? 'plain' : 'main'} onClick={actions.stop} autoFocus={!met}>
           {!met ? 'Fix it' : all ? 'Back to the line' : 'Improve this line'}
@@ -82,7 +91,12 @@ function Sheet({ report }: { report: Report }) {
             Next level
           </button>
         )}
-        {met && !next && (
+        {met && daily && (
+          <button className="main" onClick={() => useGame.setState({ panel: 'share' })} autoFocus>
+            <ShareIcon /> Share
+          </button>
+        )}
+        {met && !next && !daily && (
           <button className="main" onClick={() => useGame.setState({ panel: 'map' })} autoFocus>
             Level map
           </button>

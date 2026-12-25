@@ -2,7 +2,8 @@ import { useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { wakeSound } from '../audio/sound'
 import { trayDrag } from '../scene/input'
 import { BUFFER_SIZE, CATALOG, TICKS } from '../sim/catalog'
-import type { Level, PieceType } from '../sim/types'
+import { armCycle } from '../sim/grid'
+import type { Level, Piece, PieceType } from '../sim/types'
 import { actions, levelOf, SPEEDS, useGame } from '../store/game'
 import { nextHint } from '../store/guide'
 import { runner } from '../store/runner'
@@ -170,11 +171,14 @@ const HINTS = {
 }
 
 /** What the piece in hand does, and how long it takes. */
-function facts(type: PieceType, level: Level) {
-  const { name, cycle, length } = CATALOG[type]
+function facts(p: { type: PieceType } & Partial<Piece>, level: Level) {
+  const { type } = p
+  const { name, length } = CATALOG[type]
+  // An arm that stands on the floor already knows how far it has to reach.
+  const cycle = type === 'arm' && p.x !== undefined ? armCycle(p as Piece, level.aisles) : CATALOG[type].cycle
   const time = `${cycle / TICKS} ${cycle === TICKS ? 'second' : 'seconds'}`
   const text: Partial<Record<PieceType, string>> = {
-    arm: `${time} per part, reaches over an aisle`,
+    arm: cycle > CATALOG.arm.cycle ? `${time} per part, because the aisle is wide here` : `${time} per part, reaches over an aisle`,
     buffer: `keeps ${BUFFER_SIZE} parts on one tile`,
     assembler: `${time}, joins a box and a sheet`,
     scanner: `${time}, cracked parts leave at the side`,
@@ -189,9 +193,12 @@ function Display() {
     if (s.mode === 'run') return s.live.seconds === null ? 'The minute starts with the first delivery' : 'Watch where parts pile up'
     if (s.tool === 'erase') return 'Tap a piece to delete it'
     const hint = s.ghost || s.draft ? null : nextHint(s)
-    const chosen = s.ghost?.type ?? (s.tool || s.pieces.find((p) => p.id === s.selected)?.type)
+    const chosen = s.ghost ?? (s.tool ? { type: s.tool } : s.pieces.find((p) => p.id === s.selected))
+    // Said before anything else, or a returning player would wonder where the old line went.
+    if (!chosen && !s.pieces.length && s.renewed.includes(levelOf(s).id)) return 'This level is new. Your stars stay.'
     if (hint && !(chosen && hint.kind === 'tray')) return HINTS[hint.kind]
-    return chosen ? facts(chosen, levelOf(s)) : (levelOf(s).note ?? 'Connect the source to the dock')
+    if (chosen) return facts(chosen, levelOf(s))
+    return levelOf(s).note ?? 'Connect the source to the dock'
   })
   return (
     <p className="display" role="status">

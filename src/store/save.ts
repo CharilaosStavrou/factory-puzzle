@@ -1,4 +1,5 @@
 import { inside, placeProblem } from '../sim/grid'
+import { judge } from '../sim/report'
 import { STARS, type Dir, type Level, type Piece, type PieceType, type Star } from '../sim/types'
 
 export type Stars = Record<Star, boolean>
@@ -16,6 +17,10 @@ export interface Progress {
   layouts: Record<string, Stored[]>
   /** The level that was open last. */
   last: string | null
+  /** The daily puzzle that was open on top of it, by its level id. */
+  daily: string | null
+  /** For levels that were rebuilt: the version these records were made on. */
+  revs: Record<string, number>
   muted: boolean
   speed: number | null
   quality: string | null
@@ -23,7 +28,17 @@ export interface Progress {
 
 export const KEY = 'factory-puzzle'
 const VERSION = 1
-export const EMPTY: Progress = { stars: {}, best: {}, layouts: {}, last: null, muted: false, speed: null, quality: null }
+export const EMPTY: Progress = {
+  stars: {},
+  best: {},
+  layouts: {},
+  last: null,
+  daily: null,
+  revs: {},
+  muted: false,
+  speed: null,
+  quality: null,
+}
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
 const isNumber = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
@@ -56,13 +71,15 @@ export function decode(text: string | null): Progress {
     return EMPTY
   }
   if (!isObject(raw)) return EMPTY
-  const { v, stars, best, layouts, last, muted, speed, quality, ...rest } = raw
+  const { v, stars, best, layouts, last, daily, revs, muted, speed, quality, ...rest } = raw
   unknown = isNumber(v) && v > VERSION ? { ...rest, v } : rest
   return {
     stars: entries(stars, (x) => (isObject(x) ? (Object.fromEntries(STARS.map((k) => [k, x[k] === true])) as Stars) : null)),
     best: entries(best, (x) => (isObject(x) && isNumber(x.cost) && isNumber(x.area) ? { cost: x.cost, area: x.area } : null)),
     layouts: entries(layouts, (x) => (Array.isArray(x) ? (x.filter(isStored) as Stored[]) : null)),
     last: typeof last === 'string' ? last : null,
+    daily: typeof daily === 'string' ? daily : null,
+    revs: entries(revs, (x) => (isNumber(x) ? x : null)),
     muted: muted === true,
     speed: isNumber(speed) ? speed : null,
     quality: typeof quality === 'string' ? quality : null,
@@ -87,6 +104,32 @@ export function restore(level: Level, stored: Stored[] | undefined, firstId: num
     out.push(piece)
   }
   return out
+}
+
+/**
+ * Brings the records of rebuilt levels up to date. Stars are never taken away. A line that no longer
+ * delivers anything is cleared. Price and floor records only stay if the stored line still meets the order.
+ * Returns the ids of the levels whose floor or records changed.
+ */
+export function renew(p: Progress, levels: Level[]): { progress: Progress; renewed: string[] } {
+  const [best, layouts, revs] = [{ ...p.best }, { ...p.layouts }, { ...p.revs }]
+  const renewed: string[] = []
+  for (const l of levels) {
+    if (!l.rev || p.revs[l.id] === l.rev) continue
+    revs[l.id] = l.rev
+    const old = p.layouts[l.id] ?? []
+    const line = restore(l, old, 1)
+    const r = line.length && line.length === old.length ? judge(l, line) : null
+    // Pieces may still fit the floor and yet lead nowhere, because the source has moved.
+    const works = !!r?.delivered.some((n) => n > 0)
+    if (old.length && !works) layouts[l.id] = []
+    const record = r?.stars.order ? { cost: r.cost, area: r.area } : null
+    const changed = !!p.best[l.id] && (record?.cost !== p.best[l.id].cost || record.area !== p.best[l.id].area)
+    if (record && p.best[l.id]) best[l.id] = record
+    else delete best[l.id]
+    if ((old.length && !works) || changed) renewed.push(l.id)
+  }
+  return { progress: { ...p, best, layouts, revs }, renewed }
 }
 
 /** Storage can be missing or full, for example in a private window. The game then simply does not remember. */

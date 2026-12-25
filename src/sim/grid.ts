@@ -1,4 +1,4 @@
-import { CATALOG } from './catalog'
+import { CATALOG, MAX_REACH, WIDE } from './catalog'
 import type { Board, Cell, Dir, Level, Piece, PieceType } from './types'
 
 export const STEP: Record<Dir, Cell> = {
@@ -67,10 +67,37 @@ export interface Exit {
 
 const choosy = (p: Piece) => p.type === 'scanner' || p.type === 'sorter'
 
-/** The tile an arm works on in direction `d`. It reaches over one tile of marked aisle. */
-export function reach(arm: Cell, d: Dir, aisles: Cell[]): Cell {
-  const next = ahead(arm, d)
-  return aisles.some((a) => same(a, next)) ? ahead(arm, d, 2) : next
+/** The tile an arm works on in direction `d`. It reaches over up to two tiles of marked aisle. */
+export const reach = (arm: Cell, d: Dir, aisles: Cell[]): Cell => ahead(arm, d, 1 + gap(arm, d, aisles))
+
+/**
+ * Which machine of its type each one is, counted row by row from the top left. The planned stops go by
+ * this number. A placed machine that no part can reach is left out, so an idle one cannot shift the plan.
+ */
+export function numbersOf(links: Map<Piece, { to: Piece }[]>): Map<Piece, number> {
+  const fed = new Set([...links.keys()].filter(isFixed))
+  for (const p of fed) for (const { to } of links.get(p) ?? []) fed.add(to)
+  const out = new Map<Piece, number>()
+  const count: Partial<Record<Piece['type'], number>> = {}
+  for (const p of [...fed].sort((a, b) => a.z - b.z || a.x - b.x)) {
+    const n = count[p.type] ?? 0
+    out.set(p, n)
+    count[p.type] = n + 1
+  }
+  return out
+}
+
+/** Aisle tiles between an arm and the tile it works on. */
+function gap(arm: Cell, d: Dir, aisles: Cell[]) {
+  let n = 0
+  while (n < MAX_REACH && aisles.some((a) => same(a, ahead(arm, d, n + 1)))) n++
+  return n
+}
+
+/** Steps an arm needs for one part. A long way takes longer. */
+export function armCycle(arm: Cell & { rot: Dir }, aisles: Cell[]) {
+  const across = gap(arm, arm.rot, aisles) + gap(arm, opposite(arm.rot), aisles)
+  return CATALOG.arm.cycle + Math.max(0, across - 1) * WIDE
 }
 
 /** Every place a finished part could go next, for all pieces at once. */

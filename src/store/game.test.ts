@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { decodeDaily } from '../daily/code'
 import { LEVELS } from '../levels/levels'
 import { placedOn } from '../levels/map'
 import { SOLUTIONS } from '../levels/solutions'
@@ -230,5 +231,38 @@ describe('the map', () => {
     expect([0, 1, 2].map((i) => isOpen({}, i))).toEqual([true, true, false])
     expect([1, 2, 3].map((i) => isOpen(won('warm-up'), i))).toEqual([true, true, false])
     expect(isOpen(won('two-for-one'), 14)).toBe(true)
+  })
+})
+
+describe('the daily puzzle', () => {
+  const daily = (id: string) => ({ ...decodeDaily('twin;.......|S.....X|.......;bp;s20;b42;;390,9,370,9', id, id), id })
+  const all = ['. . . . . . .', 'S P> > > > > X', '> > P> ^ . . .']
+
+  it('sits next to the course and leaves it as it was', () => {
+    open('wet-paint')
+    place('painter', 2, 2)
+    actions.openDaily(20_000, daily('daily-2024-10-04'))
+    expect([levelOf(s()).id, s().pieces]).toEqual(['daily-2024-10-04', []])
+    finishWith(all)
+    expect(s().stars['daily-2024-10-04']).toEqual({ order: true, budget: true, area: true })
+    // Its stars open no levels.
+    expect(isOpen(s().stars, 2)).toBe(false)
+    actions.openLevel(indexOf('wet-paint'))
+    expect(s().daily).toBeNull()
+    expect(line()).toEqual(['painter 2,2 >'])
+  })
+
+  it('starts the next day with an empty floor and keeps every result', () => {
+    actions.openDaily(20_000, daily('daily-2024-10-04'))
+    finishWith(all)
+    actions.openDaily(20_001, daily('daily-2024-10-05'))
+    expect(s().pieces).toEqual([])
+    expect(s().mode).toBe('build')
+    expect(Object.keys(s().stars)).toEqual(['daily-2024-10-04'])
+  })
+
+  it('never glows or points like the first level does', () => {
+    actions.openDaily(20_000, daily('daily-2024-10-04'))
+    expect(nextHint(s())).toBeNull()
   })
 })

@@ -24,6 +24,7 @@ import {
 export function TopBar() {
   const index = useGame((s) => s.levelIndex)
   const level = useGame(levelOf)
+  const daily = useGame((s) => s.daily)
   const won = useGame((s) => s.stars[level.id]) ?? NO_STARS
   const muted = useGame((s) => s.muted)
   const hintsOpen = useGame((s) => s.hintsOpen)
@@ -34,15 +35,16 @@ export function TopBar() {
     <header className="topbar" data-edge="top">
       <button
         className="level"
-        aria-label={`Level map. Now on level ${index + 1}, ${level.name}, ${n} of 3 stars`}
+        aria-label={`Level map. Now on ${daily ? 'the daily puzzle' : `level ${index + 1}`}, ${level.name}, ${n} of 3 stars`}
         onClick={() => {
           wakeSound()
           useGame.setState({ panel: 'map' })
         }}
       >
         <MapIcon />
-        <b>
-          {index + 1} <span>{level.name}</span>
+        <b className={daily ? 'day' : ''}>
+          {/* On a phone on its side only the part before the span fits. */}
+          {daily ? level.name.split(' ', 2).join(' ') : index + 1} <span>{daily ? level.name.split(' ')[2] : level.name}</span>
         </b>
         <span className="pips">
           {STARS.map((k) => (

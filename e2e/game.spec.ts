@@ -1,9 +1,9 @@
-import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { HALLS, LEVELS } from '../src/levels/levels'
 import { placedOn } from '../src/levels/map'
 import { SOLUTIONS } from '../src/levels/solutions'
 import { store } from '../src/store/save'
+import { covered, cutOff } from './look'
 import { cardOf, expect, OPEN_ALL, test } from './player'
 
 const indexOf = (id: string) => LEVELS.findIndex((l) => l.id === id)
@@ -135,6 +135,25 @@ test.describe('with a save from the first version that could save', () => {
   })
 })
 
+test.describe('with a save that Phase 2 of the game really wrote', () => {
+  test.use({ save: readFileSync('src/store/saves/phase2.json', 'utf8') })
+  test('stars of rebuilt levels stay, and lines that no longer fit are cleared', async ({ player }) => {
+    const all = { order: true, budget: true, area: true }
+    const s = await player.state()
+    for (const id of ['mind-the-gap', 'coffee-break', 'trucks-away', 'skip-the-queue']) expect(s.stars[id], id).toEqual(all)
+    // The old line for this one still works on the new floor, so its record stays.
+    expect(Object.keys(s.best).filter((id) => LEVELS.find((l) => l.id === id)!.rev)).toEqual(['skip-the-queue'])
+    await player.goTo(indexOf('mind-the-gap'))
+    expect(await player.line()).toEqual([])
+    await expect(player.page.getByText('This level is new. Your stars stay.')).toBeVisible()
+    await player.goTo(indexOf('skip-the-queue'))
+    expect((await player.line()).length).toBeGreaterThan(5)
+    await player.press('Play')
+    await player.press('Skip to result')
+    await expect(player.page.getByRole('heading', { name: 'Perfect line' })).toBeVisible()
+  })
+})
+
 test.describe('with a damaged save', () => {
   test.use({ save: '{"v":1,"stars":[],"layouts":{"warm-up":[["press",2,1,0],"?",["press",99,1,0]]},"last":7' })
   test('the game starts fresh instead of breaking', async ({ player }) => {
@@ -173,6 +192,33 @@ test.describe('with every level open', () => {
     await expect(page.getByRole('button', { name: 'Play' })).toBeVisible()
   })
 
+  test('the plan of all stops is on show before the run, and moves along with it', async ({ player }) => {
+    const { page } = player
+    await player.goTo(indexOf('rest-together'))
+    const plan = page.getByRole('region', { name: 'Plan of stops' })
+    await expect(plan.getByRole('listitem')).toHaveText([
+      'Press stops for 15 seconds every 36 seconds, first after 8 seconds.',
+      'Painter 1 stops for 10 seconds every 36 seconds, first after 8 seconds.',
+      'Painter 2 stops for 10 seconds every 36 seconds, first after 20 seconds.',
+      'Painter 3 stops for 10 seconds every 36 seconds, first after 32 seconds.',
+    ])
+    await expect(plan.locator('.needle')).toHaveCount(0)
+    await player.drag([0, 2], [4, 2])
+    await player.press('Play')
+    await expect(plan.locator('.needle')).toBeVisible()
+    await player.goTo(0)
+    await expect(plan).toHaveCount(0)
+  })
+
+  test('Truck’s away shows why the winning spot works', async ({ player }) => {
+    const { page } = player
+    await player.goTo(indexOf('trucks-away'))
+    await player.build(LEVELS[indexOf('trucks-away')], SOLUTIONS['trucks-away'].layouts[0].map)
+    await player.press('Play')
+    await player.press('Skip to result')
+    await expect(page.getByText('9 finished boxes were waiting for the truck.')).toBeVisible()
+  })
+
   test('after two tries, Tight budget says that the order can change', async ({ player }) => {
     const { page } = player
     const level = LEVELS[indexOf('tight-budget')]
@@ -189,41 +235,6 @@ test.describe('with every level open', () => {
     expect(level.nudge).toBe('The order of the machines can change.')
   })
 })
-
-/** Lists tiles whose corners are hidden by a panel or fall off the screen. */
-const covered = (page: Page, cols: number, rows: number) =>
-  page.evaluate(
-    ([cols, rows]) => {
-      const bad: string[] = []
-      for (let x = 0; x < cols; x++) {
-        for (let z = 0; z < rows; z++) {
-          for (const [dx, dz] of [
-            [-0.45, -0.45],
-            [0.45, -0.45],
-            [-0.45, 0.45],
-            [0.45, 0.45],
-          ]) {
-            const p = window.__factory.toScreen(x + dx, 0, z + dz)!
-            const top = document.elementFromPoint(p.x, p.y)
-            if (top?.tagName !== 'CANVAS') bad.push(`${x},${z} under ${top?.className ?? 'the screen edge'}`)
-          }
-        }
-      }
-      return bad
-    },
-    [cols, rows],
-  )
-
-/** Lists buttons and tickets that reach over the edge of the window. */
-const cutOff = (page: Page) =>
-  page.evaluate(() =>
-    [...document.querySelectorAll('.hud button, .ticket .limits')]
-      .filter((el) => {
-        const r = el.getBoundingClientRect()
-        return r.width > 0 && (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight)
-      })
-      .map((el) => el.getAttribute('aria-label') ?? el.textContent),
-  )
 
 for (const [h, hall] of HALLS.entries()) {
   test.describe(hall.name, () => {
@@ -246,52 +257,53 @@ for (const [h, hall] of HALLS.entries()) {
   })
 }
 
-const last = LEVELS.at(-1)!
-const finished = JSON.stringify({
-  v: 1,
-  stars: { [last.id]: { order: true, budget: true, area: true } },
-  layouts: { [last.id]: store(placedOn(last, SOLUTIONS[last.id].layouts[0].map)) },
-  last: last.id,
-})
-
-test.describe('the longest verdict', () => {
-  test.use({ save: finished })
-  test('the longest verdict fits the screen, also in a low window', async ({ player }) => {
-    const { page, touch } = player
-    for (const size of touch
-      ? [null]
-      : [
-          { width: 1280, height: 720 },
-          { width: 960, height: 600 },
-        ]) {
-      if (size) await page.setViewportSize(size)
-      await player.settle()
-      await player.press('Play')
-      await player.press('Skip to result')
-      await expect(page.getByText('As good as our best layout.')).toBeVisible()
-      await player.settle()
-      // The floor is still in view, and most of it above the sheet.
-      const [near, far] = [await player.at([0, 2]), await player.at([6, 2])]
-      expect(near && far).toBeTruthy()
-      expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName, [(near.x + far.x) / 2, (near.y + far.y) / 2])).toBe(
-        'CANVAS',
-      )
-      // Everything must be on top and inside the window: title, comparison and both buttons.
-      const hidden = await page.evaluate(() =>
-        [...document.querySelectorAll('.result h2, .result .stars, .result .compare tbody, .result button')]
-          .filter((el) => {
-            const r = el.getBoundingClientRect()
-            return [r.top + 3, r.bottom - 3].some(
-              (y) => !el.closest('.result')!.contains(document.elementFromPoint(r.left + r.width / 2, y)),
-            )
-          })
-          .map((el) => el.textContent),
-      )
-      expect(hidden).toEqual([])
-      await player.press('Back to the line')
-    }
+/** The level with the most to say, and the last one. */
+for (const level of [LEVELS[indexOf('trucks-away')], LEVELS.at(-1)!]) {
+  const finished = JSON.stringify({
+    v: 1,
+    stars: { [level.id]: { order: true, budget: true, area: true } },
+    layouts: { [level.id]: store(placedOn(level, SOLUTIONS[level.id].layouts[0].map)) },
+    last: level.id,
   })
-})
+  test.describe(`the longest verdict of ${level.name}`, () => {
+    test.use({ save: finished })
+    test('fits the screen, also in a low window', async ({ player }) => {
+      const { page, touch } = player
+      for (const size of touch
+        ? [null]
+        : [
+            { width: 1280, height: 720 },
+            { width: 960, height: 600 },
+          ]) {
+        if (size) await page.setViewportSize(size)
+        await player.settle()
+        await player.press('Play')
+        await player.press('Skip to result')
+        await expect(page.getByRole('table')).toBeVisible()
+        await player.settle()
+        // The floor is still in view, and most of it above the sheet.
+        const [near, far] = [await player.at([0, level.board.rows - 1]), await player.at([6, level.board.rows - 1])]
+        expect(near && far).toBeTruthy()
+        expect(
+          await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName, [(near.x + far.x) / 2, (near.y + far.y) / 2]),
+        ).toBe('CANVAS')
+        // Everything must be on top and inside the window: title, comparison and both buttons.
+        const hidden = await page.evaluate(() =>
+          [...document.querySelectorAll('.result h2, .result .stars, .result .compare tbody, .result button')]
+            .filter((el) => {
+              const r = el.getBoundingClientRect()
+              return [r.top + 3, r.bottom - 3].some(
+                (y) => !el.closest('.result')!.contains(document.elementFromPoint(r.left + r.width / 2, y)),
+              )
+            })
+            .map((el) => el.textContent),
+        )
+        expect(hidden).toEqual([])
+        await player.press('Back to the line')
+      }
+    })
+  })
+}
 
 test('zooms in, and a two-finger pinch never leaves a stray piece', async ({ player }) => {
   const width = async () => {

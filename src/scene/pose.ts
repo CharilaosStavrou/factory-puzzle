@@ -37,7 +37,7 @@ export function ramHeight(p: number | null): number {
 }
 
 /** Share of the cycle that is done, smoothly between two steps. */
-export const phaseOf = (s: Station, alpha: number) => Math.min(s.t + (s.t < s.cycle ? alpha : 0), s.cycle) / s.cycle
+export const phaseOf = (s: Station, alpha: number) => Math.min(s.t + (s.t < s.cycle && !s.halted ? alpha : 0), s.cycle) / s.cycle
 
 /** Pieces an arm can set a part down on from straight above. Into all others it slides the part from the edge. */
 const OPEN: PieceType[] = ['belt', 'dock', 'bin', 'painter', 'sorter']

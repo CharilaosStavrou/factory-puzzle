@@ -42,6 +42,17 @@ export interface Rhythm {
   off: number
 }
 
+/** A machine that stands still by plan. Every time is counted in steps from the press on Play. */
+export interface Stop {
+  type: PieceType
+  /** Start of the first stop, time between two starts, and how long each one lasts. */
+  first: number
+  every: number
+  length: number
+  /** The second machine of this type stops this much later, the third later again. Rows of the plan repeat after `every / shift`. */
+  shift: number
+}
+
 export interface SourceSpec {
   /** What it hands out, over and over in this order. */
   kinds: PartKind[]
@@ -69,7 +80,9 @@ export interface HintText {
 export interface Level {
   id: string
   name: string
-  hall: 0 | 1 | 2
+  hall: 0 | 1 | 2 | 3
+  /** Raised when a level is rebuilt. Old layouts and records are then checked again. */
+  rev?: number
   board: Board
   /** Marked floor where nothing may stand. Robot arms reach across it. */
   aisles: Cell[]
@@ -80,6 +93,10 @@ export interface Level {
   sortBy?: 'blue' | 'box'
   /** An old press in this level leaves every nth sheet flat. */
   wornPress?: number
+  /** Planned stops, always shown before the run. */
+  stops?: Stop[]
+  /** After a win, show the parts that could wait behind this machine. `{n}` is their number. */
+  why?: { type: PieceType; text: string }
   budget: number
   area: number
   /** The lowest price and the smallest floor among the stored solutions. */

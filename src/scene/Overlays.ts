@@ -1,9 +1,9 @@
 import * as THREE from 'three'
-import { cellsOf } from '../sim/grid'
+import { cellsOf, indexCells, linksOf, numbersOf, same } from '../sim/grid'
 import { TICKS } from '../sim/catalog'
-import { isOn } from '../sim/sim'
-import type { Cell, PieceType } from '../sim/types'
-import { levelOf, useGame, type GameState, type Ghost } from '../store/game'
+import { isOn, rowsOf } from '../sim/sim'
+import type { Cell, Level, Piece, PieceType } from '../sim/types'
+import { levelOf, shownPieces, useGame, type GameState, type Ghost } from '../store/game'
 import { nextHint } from '../store/guide'
 import { runner } from '../store/runner'
 import { worldX, worldZ } from './space'
@@ -133,6 +133,8 @@ export class FloorMarks {
         for (const c of cellsOf(runner.sim.stations[i].piece)) this.put(c, HOT, 0.55 + 0.45 * pulse, 0.012, false, 1.06 + 0.05 * pulse)
     }
 
+    if (s.mode === 'result' && s.report?.why) for (const c of s.report.why.cells) this.put(c, OK, 0.75 + 0.25 * pulse, 0.012, false, 1.08)
+
     // The first hint step lights up where to look.
     if (s.hintsOpen && s.hints > 0 && s.mode === 'build')
       for (const c of lookHere(s)) this.put(c, HINT, 0.4 + 0.6 * pulse, 0.014, false, 1.12)
@@ -162,10 +164,10 @@ export class FloorMarks {
   }
 }
 
-type Icon = 'slow' | 'stop' | 'wrong' | 'pause'
+type Icon = 'slow' | 'stop' | 'wrong' | 'pause' | 'rest' | 'number'
 
 /** Round speech-bubble icons that float above a piece and always face the player. */
-function iconTexture(kind: Exclude<Icon, 'pause'>) {
+function iconTexture(kind: Exclude<Icon, 'pause' | 'rest' | 'number'>) {
   const size = 128
   const el = document.createElement('canvas')
   el.width = el.height = size
@@ -219,7 +221,29 @@ const TOP: Record<PieceType, number> = {
   sorter: 1.2,
 }
 
-/** A cup and the seconds left, above a source or truck that takes a break. */
+/** The number of a machine in the plan, or of the parts that waited on a tile. */
+function numberTexture(n: number) {
+  const el = document.createElement('canvas')
+  el.width = el.height = 96
+  const g = el.getContext('2d')!
+  g.beginPath()
+  g.arc(48, 48, 38, 0, 7)
+  g.fillStyle = '#f3ead8'
+  g.fill()
+  g.lineWidth = 7
+  g.strokeStyle = '#1b1612'
+  g.stroke()
+  g.fillStyle = '#1b1612'
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.font = '850 58px "Sofia Sans Extra Condensed Variable", sans-serif'
+  g.fillText(String(n), 48, 53)
+  const t = new THREE.CanvasTexture(el)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+/** A cup, or a wrench for a machine at rest, and the seconds left until it goes on. */
 class PauseBubble {
   el = document.createElement('canvas')
   texture = new THREE.CanvasTexture(this.el)
@@ -230,7 +254,7 @@ class PauseBubble {
     this.texture.colorSpace = THREE.SRGBColorSpace
   }
 
-  show(seconds: number) {
+  show(seconds: number, wrench = false) {
     if (seconds === this.shown) return
     this.shown = seconds
     const g = this.el.getContext('2d')!
@@ -241,15 +265,16 @@ class PauseBubble {
     g.arc(0, 0, 46, Math.PI * 0.62, Math.PI * 2.38)
     g.lineTo(0, 66)
     g.closePath()
-    g.fillStyle = '#dfeaf2'
+    g.fillStyle = wrench ? '#ffb38a' : '#dfeaf2'
     g.fill()
     g.lineWidth = 7
     g.lineJoin = g.lineCap = 'round'
     g.strokeStyle = '#1b1612'
     g.stroke()
     g.lineWidth = 6
-    // The cup.
-    g.stroke(new Path2D('M-19 -26h30v12c0 9-6 13-15 13s-15-4-15-13zM11 -22c11-2 11 13 0 12'))
+    // The wrench or the cup.
+    if (wrench) g.stroke(new Path2D('M20 -27a11 11 0 0 1-14 12l-17 17a5 5 0 0 1-7-7l17-17a11 11 0 0 1 12-14l-7 7 2 7 7 2z'))
+    else g.stroke(new Path2D('M-19 -26h30v12c0 9-6 13-15 13s-15-4-15-13zM11 -22c11-2 11 13 0 12'))
     g.fillStyle = '#1b1612'
     g.textAlign = 'center'
     g.textBaseline = 'middle'
@@ -268,12 +293,19 @@ export class Bubbles {
   private shown = new Map<string, number>()
   private time = 0
   private pauses = new Map<number, PauseBubble>()
+  private numbers = new Map<number, THREE.Texture>()
   /** What the last verdict was about. It stays on the board until the line is changed. */
   private icon: Icon = 'stop'
 
+  private numberIcon(n: number) {
+    let t = this.numbers.get(n)
+    if (!t) this.numbers.set(n, (t = numberTexture(n)))
+    return t
+  }
+
   constructor() {
     for (const k of ['slow', 'stop', 'wrong'] as const) this.icons.set(k, iconTexture(k))
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 14; i++) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true, toneMapped: false }))
       s.center.set(0.5, 0)
       s.renderOrder = 10
@@ -282,43 +314,83 @@ export class Bubbles {
     }
   }
 
+  private pauseOf(id: number) {
+    let bubble = this.pauses.get(id)
+    if (!bubble) this.pauses.set(id, (bubble = new PauseBubble()))
+    return bubble
+  }
+
+  private planned: { pieces: Piece[]; level: Level; list: [Piece, number][] } | null = null
+  /** Machines that share a plan carry the number of their row, so everybody can see which one rests when. */
+  private planNumbers(s: GameState, level: Level) {
+    const pieces = shownPieces(s)
+    if (this.planned?.pieces !== pieces || this.planned.level !== level) {
+      const all = [...level.fixed, ...pieces]
+      const numbers = level.stops?.some((x) => x.shift) ? numbersOf(linksOf(all, level.aisles, indexCells(all))) : new Map<Piece, number>()
+      const list = [...numbers].flatMap(([p, n]): [Piece, number][] => {
+        const stop = level.stops!.find((x) => x.type === p.type)
+        return stop?.shift ? [[p, (n % rowsOf(stop)) + 1]] : []
+      })
+      this.planned = { pieces, level, list }
+    }
+    return this.planned.list
+  }
+
   update(dt: number) {
     this.time += dt
     const s = useGame.getState()
-    const { board, fixed, sources, docks } = levelOf(s)
+    const level = levelOf(s)
+    const { board, fixed, sources, docks } = level
     const { sim, hot } = runner
-    const want: { key: string; icon: Icon; id?: number; piece?: Ghost }[] = []
+    const want: { key: string; icon: Icon; id?: number; piece?: Ghost; n?: number; cell?: Cell }[] = []
     if (s.ghost && !s.ghost.ok) want.push({ key: 'ghost', icon: 'wrong', piece: s.ghost })
     if (sim && s.mode !== 'build') {
       if (s.mode === 'result' && s.report && s.report.status !== 'met') {
         this.icon = s.report.icon
         for (const id of s.report.focus) want.push({ key: `f${id}`, icon: s.report.icon, id })
-      } else for (const i of hot) want.push({ key: `f${sim.stations[i].piece.id}`, icon: 'slow', id: sim.stations[i].piece.id })
+      } else
+        for (const i of hot.filter((h) => !sim.stations[h].halted))
+          want.push({ key: `f${sim.stations[i].piece.id}`, icon: 'slow', id: sim.stations[i].piece.id })
       if (sim.status === 'running') {
         for (const p of fixed) {
           const rhythm = p.type === 'source' ? sources[p.slot ?? 0].rhythm : p.type === 'dock' ? docks[p.slot ?? 0].rhythm : undefined
           if (!rhythm || isOn(rhythm, sim.tick)) continue
           const span = rhythm.on + rhythm.off
-          let bubble = this.pauses.get(p.id)
-          if (!bubble) this.pauses.set(p.id, (bubble = new PauseBubble()))
-          bubble.show(Math.ceil((span - (sim.tick % span)) / TICKS))
+          this.pauseOf(p.id).show(Math.ceil((span - (sim.tick % span)) / TICKS))
           want.push({ key: `p${p.id}`, icon: 'pause', id: p.id })
         }
+        for (const st of sim.stations) {
+          if (!st.halted || !st.stop) continue
+          const since = (sim.tick - st.stop.first - st.nth * st.stop.shift) % st.stop.every
+          this.pauseOf(st.piece.id).show(Math.ceil((st.stop.length - since) / TICKS), true)
+          want.push({ key: `p${st.piece.id}`, icon: 'rest', id: st.piece.id })
+        }
       }
-    } else for (const id of s.marks) want.push({ key: `f${id}`, icon: this.icon, id })
+      // After the win: how many parts were waiting on each tile when it mattered.
+      if (s.mode === 'result' && s.report?.why)
+        for (const c of s.report.why.cells) want.push({ key: `w${c.x},${c.z}`, icon: 'number', n: c.n, cell: c })
+    } else {
+      for (const id of s.marks) want.push({ key: `f${id}`, icon: this.icon, id })
+      for (const [p, n] of this.planNumbers(s, level)) want.push({ key: `n${p.id}`, icon: 'number', n, id: p.id })
+    }
     for (const k of this.shown.keys()) if (!want.some((w) => w.key === k)) this.shown.delete(k)
     this.pool.forEach((sprite, i) => {
       const w = want[i]
-      const p = w && (w.piece ?? [...fixed, ...s.pieces].find((q) => q.id === w.id))
+      const p = w && (w.piece ?? [...fixed, ...s.pieces].find((q) => (w.cell ? cellsOf(q).some((c) => same(c, w.cell!)) : q.id === w.id)))
       sprite.visible = !!p
       if (!p) return
       const age = (this.shown.get(w.key) ?? 0) + dt
       this.shown.set(w.key, age)
       const cells = cellsOf(p)
       const mid = { x: (cells[0].x + cells.at(-1)!.x) / 2, z: (cells[0].z + cells.at(-1)!.z) / 2 }
-      const top = TOP[p.type] + (w.icon !== 'pause' && want.some((o) => o !== w && o.id === w.id) ? 0.7 : 0)
-      const size = 0.62 * (1 - Math.exp(-age * 9) * Math.cos(age * 14))
-      sprite.material.map = w.icon === 'pause' ? this.pauses.get(w.id!)!.texture : this.icons.get(w.icon)!
+      const top = TOP[p.type] + (w.icon !== 'pause' && w.icon !== 'rest' && !w.cell && want.some((o) => o !== w && o.id === w.id) ? 0.7 : 0)
+      const size = (w.icon === 'number' ? 0.4 : 0.62) * (1 - Math.exp(-age * 9) * Math.cos(age * 14))
+      sprite.material.map =
+        w.icon === 'pause' || w.icon === 'rest'
+          ? this.pauseOf(w.id!).texture
+          : w.icon === 'number'
+            ? this.numberIcon(w.n!)
+            : this.icons.get(w.icon)!
       sprite.material.needsUpdate = age === dt
       sprite.scale.setScalar(size)
       sprite.position.set(worldX(board, mid.x), top + 0.05 * Math.sin(this.time * 4), worldZ(board, mid.z))

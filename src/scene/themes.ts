@@ -1,4 +1,4 @@
-import { blueprintTexture, chartTexture, cuttingMatTexture } from './textures'
+import { blueprintTexture, chartTexture, cuttingMatTexture, planTexture } from './textures'
 
 export interface Theme {
   /** Average colour of the workbench planks. */
@@ -44,5 +44,15 @@ export const THEMES: Theme[] = [
     sky: '#c3c6ea',
     shade: '#c9c2ac',
     glow: '#ffd59a',
+  },
+  {
+    wood: [58, 40, 34],
+    mat: planTexture,
+    plate: ['#2a1c17', '#51423a', '#5b4b42'],
+    key: '#fff0dc',
+    rim: '#e8b48c',
+    sky: '#d8c8bc',
+    shade: '#d99a1c',
+    glow: '#ffc873',
   },
 ]

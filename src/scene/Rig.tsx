@@ -87,6 +87,8 @@ export function Rig() {
       const [wx, wz] = [worldX(board, dock.x) + out, worldZ(board, dock.z)]
       for (const side of [-0.5, 0.5]) points.push(portrait ? [wz + side, 1.46 + up, -wx] : [wx + side, 1.46 + up, wz])
     }
+    // Machines with a plan carry a number or a countdown above them, also in the last row.
+    if (level.stops && !portrait) points.push([0, 2.1, 0.8 - halfD])
     let dist = portrait ? 26 : 14
     const box = { l: 0, r: 0, t: 0, b: 0 }
     for (let i = 0; i < 7; i++) {

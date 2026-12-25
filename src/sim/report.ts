@@ -1,7 +1,7 @@
 import { CATALOG, MACHINES, TICKS } from './catalog'
-import { ahead, areaOf, cellsOf, costOf, indexCells, inside } from './grid'
+import { ahead, areaOf, cellsOf, costOf, indexCells, inside, reach } from './grid'
 import { busyShare, createSim, hasWayOut, isDone, step, STUCK_AFTER, type Sim, type Station } from './sim'
-import type { Level, PartKind, Piece, Star } from './types'
+import type { Cell, Level, PartKind, Piece, Star } from './types'
 
 export interface Report {
   status: 'met' | 'short' | 'stuck' | 'spoiled'
@@ -16,6 +16,8 @@ export interface Report {
   focus: number[]
   /** The kind of trouble, shown as an icon above those pieces. */
   icon: 'slow' | 'stop' | 'wrong'
+  /** Why the winning spot works: what waited where, for levels that ask for it. */
+  why: { text: string; count: number; cells: (Cell & { n: number })[] } | null
 }
 
 /** The budget and floor stars only count on a run that meets the order. */
@@ -25,7 +27,7 @@ export function makeReport(sim: Sim, placed: Piece[]): Report {
   const cost = costOf(placed)
   const area = areaOf(placed)
   const told = explain(sim)
-  const busyAll = told.focus.length > 0 && told.focus.every((id) => busyShare(sim.stations.find((s) => s.piece.id === id)!) >= 0.9)
+  const busyAll = told.focus.length > 0 && told.focus.every((id) => loadOf(sim.stations.find((s) => s.piece.id === id)!) >= 0.9)
   return {
     status: sim.status as Report['status'],
     delivered: [...sim.delivered],
@@ -34,6 +36,7 @@ export function makeReport(sim: Sim, placed: Piece[]): Report {
     stars: { order: met, budget: met && cost <= level.budget, area: met && area <= level.area },
     ...told,
     icon: sim.rejected.length ? 'wrong' : busyAll ? 'slow' : 'stop',
+    why: met && level.why && sim.waited.count > 0 ? { text: level.why.text.replace('{n}', String(sim.waited.count)), ...sim.waited } : null,
   }
 }
 
@@ -100,6 +103,13 @@ export function explain(sim: Sim): { sentence: string; focus: number[] } {
   const focus = idsOf(top.list)
   const n = top.list.length
   const start = `${cap(group(top.list))} ${was(n)} busy ${percent(top.share)} of the time`
+  if (top.load >= 0.9 && top.load - top.share > 0.05) {
+    // Time lost to planned stops is not idleness: the machine had nothing left to give.
+    return { sentence: `${start}, and planned stops took ${top.load > 0.97 ? 'the rest' : 'most of the rest'}.`, focus }
+  }
+  if (sim.status !== 'met' && top.share >= 0.9 && top.list.some((s) => s.piece.type === 'arm' && s.cycle > CATALOG.arm.cycle)) {
+    return { sentence: `${start}, because reaching across the wide aisle takes it twice as long.`, focus }
+  }
   if (top.share < 0.9) {
     const idle = top.list.reduce((sum, s) => sum + s.idle - s.blocked, 0) >= 0
     return { sentence: `${start} and ${idle ? 'waited for parts' : 'could not hand parts on'} the rest.`, focus }
@@ -135,6 +145,12 @@ function explainRejects(sim: Sim) {
   return { sentence: `The dock turned away ${n} ${n === 1 ? 'part' : 'parts'} that ${was(n)} never ${missing.join(' or ')}.`, focus }
 }
 
+/** Share of the time a machine worked or was not allowed to. At 1 it has nothing left to give. */
+const loadOf = (s: Station) => {
+  const total = s.busy + s.blocked + s.idle + s.down
+  return total === 0 ? 0 : (s.busy + s.down) / total
+}
+
 /** Machine types that saw parts, busiest first. */
 function groupMachines(sim: Sim) {
   const groups = new Map<string, Station[]>()
@@ -143,8 +159,11 @@ function groupMachines(sim: Sim) {
     groups.set(s.piece.type, [...(groups.get(s.piece.type) ?? []), s])
   }
   return [...groups.values()]
-    .map((list) => ({ list, share: list.reduce((n, s) => n + busyShare(s), 0) / list.length }))
-    .sort((a, b) => b.share - a.share)
+    .map((list) => {
+      const mean = (f: (s: Station) => number) => list.reduce((n, s) => n + f(s), 0) / list.length
+      return { list, share: mean(busyShare), load: mean(loadOf) }
+    })
+    .sort((a, b) => b.load - a.load)
 }
 
 function explainStuck(sim: Sim) {
@@ -185,7 +204,14 @@ function explainDeadEnd(sim: Sim, end: Station) {
     return { sentence: 'The scanner found a cracked part, but nothing at its side takes it away.', focus }
   if (piece.type === 'sorter' && end.exits.some((e) => e.way === 'front'))
     return { sentence: 'The sorter wants to turn a part off, but its side leads nowhere.', focus }
-  if (piece.type === 'arm') return { sentence: 'The robot arm holds a part and has nowhere to put it.', focus }
+  if (piece.type === 'arm') {
+    const beyond = reach(piece, piece.rot, sim.level.aisles)
+    const tooWide = sim.level.aisles.some((a) => a.x === beyond.x && a.z === beyond.z)
+    return {
+      sentence: tooWide ? 'The robot arm cannot reach across an aisle this wide.' : 'The robot arm holds a part and has nowhere to put it.',
+      focus,
+    }
+  }
   const cell = ahead(cellsOf(piece).at(-1)!, piece.rot)
   const front = at(cell)
   if (front?.type === 'belt') return { sentence: `Parts stopped where this ${name} meets a belt head-on.`, focus }
@@ -208,7 +234,7 @@ function explainDeadEnd(sim: Sim, end: Station) {
 export function slowest(sim: Sim): number[] {
   return sim.stations.flatMap((s, i) => {
     if (!MACHINES.includes(s.piece.type)) return []
-    if (s.busy + s.idle + s.blocked < s.cycle * 1.5 || busyShare(s) < 0.9) return []
+    if (s.busy + s.idle + s.blocked + s.down < s.cycle * 1.5 || loadOf(s) < 0.9) return []
     const queue = s.givers.some((g) => {
       const { busy, blocked, idle } = sim.stations[g]
       return blocked > 0.25 * (busy + blocked + idle)

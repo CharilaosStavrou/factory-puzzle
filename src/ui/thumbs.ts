@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react'
 import * as THREE from 'three'
-import { kitMaterial, beltMaterial } from '../scene/kit'
+import { beltMaterial, kitMaterial, partMaterial } from '../scene/kit'
 import * as X from '../scene/machines'
 import * as M from '../scene/models'
-import type { PieceType } from '../sim/types'
+import type { PartKind, PieceType } from '../sim/types'
 
 type Thumbs = Partial<Record<PieceType, string>>
 let thumbs: Thumbs = {}
@@ -19,6 +19,12 @@ export const useThumbs = () =>
   )
 
 const PX = 224
+/** Pictures of the goods for the share card, by kind. */
+const goods: Record<string, HTMLCanvasElement> = {}
+
+/** One picture of what was ordered. With two orders, the first one is shown. */
+export const heroShot = (wants: PartKind[]) => goods[kindKey(wants[0])] ?? null
+const kindKey = (k: PartKind) => `${k.shape} ${k.paint}`
 
 /** Photographs the real machines for the tray, so the buttons always match the models. */
 export function shootThumbs(gl: THREE.WebGLRenderer, environment: THREE.Texture | null) {
@@ -124,6 +130,58 @@ export function shootThumbs(gl: THREE.WebGLRenderer, environment: THREE.Texture 
     next[name] = out.toDataURL('image/png')
     scene.remove(...meshes)
   }
+
+  // The goods for the share card. A small still life of what the order asks for.
+  const paint = partMaterial()
+  const kinds: PartKind[] = [
+    { shape: 'box', paint: 'none' },
+    { shape: 'box', paint: 'blue' },
+    { shape: 'crate', paint: 'none' },
+    { shape: 'crate', paint: 'blue' },
+  ]
+  const big = Math.min(560, canvas.width, canvas.height)
+  gl.setViewport(0, 0, big / ratio, big / ratio)
+  gl.setScissor(0, 0, big / ratio, big / ratio)
+  for (const kind of kinds) {
+    const color = new THREE.Color(M.BLUE)
+    const piece = (geometry: THREE.BufferGeometry, y: number) => {
+      const g = geometry.clone()
+      const n = g.attributes.position.count
+      // Everything right of the paint line is wet, so far left means painted all over.
+      const line = kind.paint === 'blue' ? -9 : 9
+      g.setAttribute(
+        'iPaint',
+        new THREE.BufferAttribute(
+          new Float32Array(n * 4).map((_, i) => [color.r, color.g, color.b, line][i % 4]),
+          4,
+        ),
+      )
+      const mesh = new THREE.Mesh(g, paint)
+      mesh.position.y = y
+      return mesh
+    }
+    const one = (x: number, y: number, z: number, yaw: number) => {
+      const group = new THREE.Group()
+      group.add(piece(M.box(), 0))
+      if (kind.shape === 'crate') group.add(piece(M.sheet(), M.BOX_H), solid(X.straps()))
+      group.position.set(x, y, z)
+      group.rotation.y = yaw
+      return group
+    }
+    const height = M.BOX_H + (kind.shape === 'crate' ? M.SHEET_H : 0)
+    const pile = [one(-0.27, 0, 0, 0.12), one(0.28, 0, 0.05, -0.2), one(0.02, height, 0, 0.5)]
+    scene.add(...pile)
+    cam.position.set(-0.9, 1.55, 2.6)
+    cam.lookAt(0, 0.34, 0)
+    gl.render(scene, cam)
+    const out = document.createElement('canvas')
+    out.width = out.height = big
+    out.getContext('2d')!.drawImage(canvas, 0, canvas.height - big, big, big, 0, 0, big, big)
+    goods[kindKey(kind)] = out
+    scene.remove(...pile)
+    pile.forEach((p) => p.traverse((m) => m instanceof THREE.Mesh && m.material === paint && m.geometry.dispose()))
+  }
+  paint.dispose()
 
   gl.setScissorTest(false)
   gl.setViewport(viewport)

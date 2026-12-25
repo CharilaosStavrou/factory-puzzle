@@ -4,7 +4,7 @@ import { extendPath, layBelts } from '../sim/draw'
 import { ahead, cellsOf, isFixed, opposite, pieceAt, placeProblem, suggestRot, turn } from '../sim/grid'
 import type { Report } from '../sim/report'
 import { STARS, type Cell, type Dir, type Level, type Piece, type PieceType } from '../sim/types'
-import { load, restore, store, write, type Best, type Stars, type Stored } from './save'
+import { load, renew, restore, store, write, type Best, type Stars, type Stored } from './save'
 
 export type Tool = PieceType | 'erase'
 export type Mode = 'build' | 'run' | 'result'
@@ -26,8 +26,16 @@ export type Cue =
   | { kind: 'pick' | 'place' | 'rotate' | 'remove' | 'deny' | 'undo' | 'start' | 'stop'; ids?: number[]; n: number }
   | { kind: 'draw'; length: number; n: number }
 
+/** Not a level of the course: the packed test floor, and the daily puzzle. */
+export const STRESS_FLOOR = -1
+export const DAILY = -2
+
 export interface GameState {
   levelIndex: number
+  /** Today's puzzle, while it is on the bench. It belongs to the day on which it was opened. */
+  daily: { day: number; level: Level } | null
+  /** Levels that were rebuilt since the player's last visit and cost them a record or a line. */
+  renewed: string[]
   pieces: Piece[]
   past: Piece[][]
   future: Piece[][]
@@ -61,7 +69,7 @@ export interface GameState {
   quality: Quality
   /** Last resort on very slow devices: low quality at a reduced resolution. */
   coarse: boolean
-  panel: 'map' | 'settings' | 'credits' | 'perf' | null
+  panel: 'map' | 'settings' | 'credits' | 'perf' | 'share' | null
 }
 
 export type { Best, Stars } from './save'
@@ -71,6 +79,8 @@ export const SPEEDS = [1, 3, 8]
 
 const initial: GameState = {
   levelIndex: 0,
+  daily: null,
+  renewed: [],
   pieces: [],
   past: [],
   future: [],
@@ -104,15 +114,14 @@ let nextId = 1
 const layouts: Record<string, Stored[]> = {}
 
 /** The line the player left on a level. */
-function kept(levelIndex: number): Piece[] {
-  const level = LEVELS[levelIndex]
+function kept(level: Level | undefined): Piece[] {
   const pieces = level ? restore(level, layouts[level.id], nextId) : []
   nextId += pieces.length
   return pieces
 }
 
 function fromSave(): GameState {
-  const saved = load()
+  const { progress: saved, renewed } = renew(load(), LEVELS)
   Object.assign(layouts, saved.layouts)
   const levelIndex = Math.max(
     0,
@@ -122,7 +131,8 @@ function fromSave(): GameState {
   return {
     ...initial,
     levelIndex,
-    pieces: kept(levelIndex),
+    renewed,
+    pieces: kept(LEVELS[levelIndex]),
     stars: saved.stars,
     best: saved.best,
     muted: saved.muted,
@@ -131,11 +141,18 @@ function fromSave(): GameState {
   }
 }
 
+/** The daily puzzle that was open when the game was closed. */
+export const openAtStart = load().daily
+
 export const useGame = create<GameState>(fromSave)
 const { getState: get, setState: set } = useGame
 
+/** The level of the course to come back to after the daily puzzle. */
+let last = levelOf(get()).id
+const revs = Object.fromEntries(LEVELS.flatMap((l) => (l.rev ? [[l.id, l.rev]] : [])))
+
 useGame.subscribe((s, prev) => {
-  if (s.levelIndex < 0) return
+  if (s.levelIndex === STRESS_FLOOR) return
   if (
     ['pieces', 'stars', 'best', 'levelIndex', 'muted', 'speed', 'qualitySetting'].every(
       (k) => s[k as keyof GameState] === prev[k as keyof GameState],
@@ -143,16 +160,30 @@ useGame.subscribe((s, prev) => {
   )
     return
   const { id } = levelOf(s)
+  // Yesterday's puzzle never comes back, so its unfinished line need not be kept.
+  if (s.daily) for (const old of Object.keys(layouts)) if (old.startsWith('daily-') && old !== id) delete layouts[old]
   layouts[id] = store(s.pieces)
-  write({ stars: s.stars, best: s.best, layouts, last: id, muted: s.muted, speed: s.speed, quality: s.qualitySetting })
+  if (!s.daily) last = id
+  write({
+    stars: s.stars,
+    best: s.best,
+    layouts,
+    last,
+    daily: s.daily ? id : null,
+    revs,
+    muted: s.muted,
+    speed: s.speed,
+    quality: s.qualitySetting,
+  })
 })
 
 /** One level may be left for later: the next one opens as long as no more than one before it is unsolved. */
 export const isOpen = (stars: Record<string, Stars>, index: number) =>
   index <= LEVELS.filter((l) => stars[l.id]?.order).length + 1 || !!stars[LEVELS[index]?.id]?.order
 
-/** Index -1 is the packed floor of the performance test. */
-export const levelOf = (s: Pick<GameState, 'levelIndex'>): Level => LEVELS[s.levelIndex] ?? STRESS
+export function levelOf(s: Pick<GameState, 'levelIndex' | 'daily'>): Level {
+  return s.daily && s.levelIndex === DAILY ? s.daily.level : (LEVELS[s.levelIndex] ?? STRESS)
+}
 /** What stands on the floor right now, including belts being drawn, without the fixed pieces. */
 export const shownPieces = (s: GameState) => s.draft?.pieces ?? s.pieces
 
@@ -171,8 +202,12 @@ function commit(pieces: Piece[]) {
 
 export const actions = {
   openLevel(levelIndex: number) {
-    const { stars, best, muted, quality, qualitySetting, coarse, speed } = get()
-    set({ ...initial, levelIndex, pieces: kept(levelIndex), stars, best, muted, quality, qualitySetting, coarse, speed })
+    open({ levelIndex, daily: null })
+  },
+
+  /** Puts the puzzle of a day on the bench. */
+  openDaily(day: number, level: Level) {
+    open({ levelIndex: DAILY, daily: { day, level } })
   },
 
   /** Opens the packed floor and runs it. Returns a function that puts everything back. */
@@ -180,7 +215,7 @@ export const actions = {
     const before = get()
     set({
       ...before,
-      levelIndex: -1,
+      levelIndex: STRESS_FLOOR,
       pieces: STRESS_PIECES,
       mode: 'build',
       tool: null,
@@ -406,6 +441,11 @@ export const actions = {
     set({ hintsOpen: true, hints: Math.min(3, more ? hints + 1 : Math.max(1, hints)) })
     cue({ kind: 'pick' })
   },
+}
+
+function open(at: Pick<GameState, 'levelIndex' | 'daily'>) {
+  const { stars, best, muted, quality, qualitySetting, coarse, speed, renewed } = get()
+  set({ ...initial, ...at, pieces: kept(levelOf(at)), stars, best, muted, quality, qualitySetting, coarse, speed, renewed })
 }
 
 /** The level's idea, offered by itself once two tries have missed it. */

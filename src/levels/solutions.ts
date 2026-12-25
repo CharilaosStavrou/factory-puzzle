@@ -25,8 +25,11 @@ export const SOLUTIONS: Record<string, { naive: Solution; layouts: Solution[] }>
     ],
   },
   'mind-the-gap': {
-    naive: { map: ['. . . # . . .', 'S > > # > > X', '. . . # . . .'], stars: [] },
-    layouts: [{ map: ['. . . # . . .', 'S > A> # > > X', '. . . # . . .'], stars: all }],
+    naive: { map: ['. . . # . . .', '. . . # . . .', 'S A> # # > > X', '. . # # . . .'], stars: [] },
+    layouts: [
+      { map: ['. . . # . . .', '> > A> # v . .', 'S . # # > > X', '. . # # . . .'], stars: all },
+      { map: ['. . . # . . .', '. . . # . . .', 'S A> # # > > X', '> A> # # ^ . .'], stars: ['order', 'area'] },
+    ],
   },
   'take-turns': {
     naive: { map: ['# . . .', 'S > P> v', '# . . X', '# . . .'], stars: [] },
@@ -44,10 +47,10 @@ export const SOLUTIONS: Record<string, { naive: Solution; layouts: Solution[] }>
     ],
   },
   'coffee-break': {
-    naive: { map: ['. . . . . . .', '. . . . . . .', 'S > > P> > > X', '. . . . . . .', '. . . . . . .'], stars: [] },
+    naive: { map: ['. . . . . . . .', 'S > > P> v . . .', '. . . . v . . .', '. . . . > C> = X'], stars: [] },
     layouts: [
-      { map: ['. . . . . . .', '. . . . . . .', 'S > Q> P> > > X', '. . . . . . .', '. . . . . . .'], stars: all },
-      { map: ['> > v . . . .', '^ v < . . . .', 'S > > P> > > X', '. . . . . . .', '. . . . . . .'], stars: ['order', 'budget'] },
+      { map: ['. . . . . . . .', 'S > Q> P> v . . .', '. . . . v . . .', '. . . . > C> = X'], stars: all },
+      { map: ['> > v . . . . .', 'S > > P> v . . .', '. . . . v . . .', '. . . . > C> = X'], stars: ['order', 'budget'] },
     ],
   },
   'put-a-lid-on-it': {
@@ -67,8 +70,8 @@ export const SOLUTIONS: Record<string, { naive: Solution; layouts: Solution[] }>
   'trucks-away': {
     naive: { map: ['. . . . . . .', 'S > > P> > > X', '. . . . . . .'], stars: [] },
     layouts: [
-      { map: ['. . . . . . .', 'S P> > > > > X', '. . . . . . .'], stars: all },
-      { map: ['. . . . . . .', 'S > > > P> Q> X', '. . . . . . .'], stars: ['order', 'area'] },
+      { map: ['. . . . . . .', 'S P> > > > Q> X', '. . . . . . .'], stars: all },
+      { map: ['> P> > > > > v', 'S P> > > > > X', '. . . . . . .'], stars: ['order'] },
     ],
   },
   'one-coat': {
@@ -86,10 +89,10 @@ export const SOLUTIONS: Record<string, { naive: Solution; layouts: Solution[] }>
     ],
   },
   'skip-the-queue': {
-    naive: { map: ['. . . . . . .', '. . . . . . .', 'S > > P> > > X', '. . . . . . .'], stars: [] },
+    naive: { map: ['. . . . . . .', '. . . . . . .', 'S > > P> > > X', '. . . . . . .', '. . . P> . . .'], stars: [] },
     layouts: [
-      { map: ['. . . . . . .', '> > Z> > v . .', 'S . > P> > > X', '. . . . . . .'], stars: all },
-      { map: ['> > > > > > v', 'Z^ > v . . . v', 'S . > P> > > X', '. . . . . . .'], stars: ['order'] },
+      { map: ['. . . . . . .', '> > Z> > v . .', 'S . > P> > > X', '. . . . . . .', '. . . P> . . .'], stars: all },
+      { map: ['. . . . . . .', '. . . . . . .', 'S > > P> > > X', 'v . . . ^ . .', '> > > P> ^ . .'], stars: ['order', 'budget'] },
     ],
   },
   'look-before-you-paint': {
@@ -111,6 +114,48 @@ export const SOLUTIONS: Record<string, { naive: Solution; layouts: Solution[] }>
     layouts: [
       { map: ['. . . . . . .', '> C> = v . . X', 'S > > > P> Z> ^', '. . . . . > Y', '. . . . . . .'], stars: all },
       { map: ['. . . . . . .', '> P> C> = > > X', 'S . . . . . .', '> P> > > > > Y', '. . . . . . .'], stars: ['order'] },
+    ],
+  },
+  'work-ahead': {
+    naive: { map: ['. . . . . . . .', 'S > P> > > C> = X', '. . . . . . . .'], stars: [] },
+    layouts: [
+      { map: ['. . . . . . . .', 'S > P> > Q> C> = X', '. . . . . . . .'], stars: all },
+      { map: ['. . . > v . . .', 'S > P> ^ > C> = X', '. . . . . . . .'], stars: ['order', 'budget'] },
+    ],
+  },
+  'stand-in': {
+    naive: { map: ['. . . . . . .', 'S > > P> > > X', '. . . . . . .'], stars: [] },
+    layouts: [
+      { map: ['. . . . . . .', 'S P> > > > > X', '> > P> ^ . . .'], stars: all },
+      { map: ['> P> > > > v .', 'S . . . . > X', '> P> > > > ^ .'], stars: ['order'] },
+    ],
+  },
+  'catch-up': {
+    naive: { map: ['. . . . . . .', 'S > P> > > > X', '. . . . . . .'], stars: [] },
+    layouts: [
+      { map: ['. . . . . . .', 'S Q> P> > > > X', '. . . . . . .'], stars: all },
+      { map: ['> v . . . . .', 'S > P> > > > X', '. . . . . . .'], stars: ['order', 'budget'] },
+    ],
+  },
+  'rest-together': {
+    naive: {
+      map: ['. . . . C> = . . .', '. . . . . . . . .', 'S > P> > C> = > > X', '. . . . . . . . .', '. . . . . C> = . .'],
+      stars: [],
+    },
+    layouts: [
+      { map: ['. . . > C> = v . .', '. . . ^ . . v . .', 'S > P> ^ C> = > > X', '. . . . . . . . .', '. . . . . C> = . .'], stars: all },
+      {
+        map: ['. . . . C> = . . .', '. . . . . . . . .', 'S > P> > C> = > > X', '. . . Av . . . ^ .', '. . . > > C> = ^ .'],
+        stars: ['order'],
+      },
+    ],
+  },
+  'one-for-two': {
+    naive: { map: ['S > P> > > > v', '. . . . . . v', '. . . . . . X', '. . . . . . ^', 'T > P> > > > ^'], stars: [] },
+    layouts: [
+      { map: ['S > P> > v . .', 'v . . . v . .', '> > P> > > > X', '^ . . ^ . . .', 'T > P> ^ . . .'], stars: all },
+      { map: ['S > P> v . . .', 'v . . v . . .', '> > P> > > Q> X', '^ . . ^ . . .', 'T Q> P> ^ . . .'], stars: ['order', 'area'] },
+      { map: ['S > P> > > > v', '> > P> > > > v', '. . . . . . X', '> > P> > > > ^', 'T > P> > > > ^'], stars: ['order'] },
     ],
   },
 }

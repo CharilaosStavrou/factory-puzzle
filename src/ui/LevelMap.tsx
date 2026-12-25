@@ -5,12 +5,13 @@ import { HALLS, LEVELS } from '../levels/levels'
 import { STARS } from '../sim/types'
 import { actions, isOpen, NO_STARS, useGame } from '../store/game'
 import { newPieceOf } from '../store/guide'
+import { DailyCard } from './Daily'
 import { CrossIcon, LockIcon, StarFull, StarIcon } from './icons'
 import { useThumbs } from './thumbs'
 
 const close = () => useGame.setState({ panel: null })
 
-/** The floor plan: three halls, and one belt that runs through all fifteen levels. */
+/** The floor plan: four halls, and one belt that runs through all twenty levels. */
 export function LevelMap() {
   const stars = useGame((s) => s.stars)
   const now = useGame((s) => s.levelIndex)
@@ -44,6 +45,7 @@ export function LevelMap() {
           <CrossIcon />
         </button>
       </header>
+      <DailyCard onOpen={close} />
       {HALLS.map((hall, h) => (
         <section key={hall.name} className={`hall hall-${h}`}>
           <h3>{hall.name}</h3>

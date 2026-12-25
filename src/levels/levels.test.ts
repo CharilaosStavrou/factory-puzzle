@@ -17,10 +17,10 @@ function overlap(a: Piece[], b: Piece[], rows: number) {
 }
 
 describe('the course', () => {
-  it('has 15 levels in 3 halls of 5', () => {
-    expect(LEVELS).toHaveLength(15)
-    expect(LEVELS.map((l) => l.hall)).toEqual([0, 1, 2].flatMap((h) => Array(5).fill(h)))
-    expect(HALLS).toHaveLength(3)
+  it('has 20 levels in 4 halls of 5', () => {
+    expect(LEVELS).toHaveLength(20)
+    expect(LEVELS.map((l) => l.hall)).toEqual([0, 1, 2, 3].flatMap((h) => Array(5).fill(h)))
+    expect(HALLS).toHaveLength(4)
   })
 
   it('introduces every piece alone', () => {
@@ -72,6 +72,15 @@ describe.each(LEVELS.map((l, i) => [i + 1, l.name, l] as const))('level %i, %s',
     expect(level.par).toEqual({ cost: Math.min(...built.map(costOf)), area: Math.min(...built.map(areaOf)) })
     expect(level.par.cost).toBeLessThanOrEqual(level.budget)
     expect(level.par.area).toBeLessThanOrEqual(level.area)
+  })
+
+  it('shows every stop on the plan', () => {
+    for (const s of level.stops ?? []) {
+      expect(s.length).toBeLessThan(s.every)
+      // Machines past the last row of the plan keep the times of the first one again.
+      if (s.shift) expect(s.every % s.shift).toBe(0)
+      expect(level.fixed.some((p) => p.type === s.type) || level.tray.includes(s.type)).toBe(true)
+    }
   })
 
   it('gives hints that fit the level', () => {

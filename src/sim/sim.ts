@@ -1,6 +1,6 @@
 import { BUFFER_SIZE, CATALOG, JOIN_AT, PAINT_AT, PRESS_HIT, TICKS } from './catalog'
-import { indexCells, linksOf, type Way } from './grid'
-import type { Dir, Level, PartKind, Piece, Rhythm } from './types'
+import { armCycle, indexCells, linksOf, numbersOf, type Way } from './grid'
+import type { Cell, Dir, Level, PartKind, Piece, Rhythm, Stop } from './types'
 
 export interface Part extends PartKind {
   id: number
@@ -40,6 +40,12 @@ export interface Station {
   /** Steps since the station became empty, and how long it had been empty when the part came. An arm uses the time to swing back. */
   empty: number
   rested: number
+  /** The planned stops of this machine, and which row of the plan is its own. */
+  stop: Stop | null
+  nth: number
+  /** Steps it stood still by plan since the first part, and whether it does right now. */
+  down: number
+  halted: boolean
   /** Steps spent working, waiting to hand over, and waiting for a part, since the first part. */
   busy: number
   blocked: number
@@ -69,6 +75,8 @@ export interface Sim {
   clockStart: number | null
   lastChange: number
   status: Status
+  /** The moment when most parts were waiting behind the machine that `level.why` is about. */
+  waited: { count: number; cells: (Cell & { n: number })[] }
 }
 
 export const MINUTE = 60 * TICKS
@@ -80,18 +88,38 @@ const NO_ARRIVAL_AFTER = 60 * TICKS
 /** Whether a source or truck is at work in this step. */
 export const isOn = (r: Rhythm | undefined, tick: number) => !r || tick % (r.on + r.off) < r.on
 
+/** Machines with this many different times. The next one after them has the times of the first again. */
+export const rowsOf = (stop: Stop) => (stop.shift ? Math.max(1, Math.round(stop.every / stop.shift)) : 1)
+
+/** Whether the nth machine of its type stands still in this step. */
+export const isStopped = (stop: Stop | null, nth: number, tick: number) => {
+  if (!stop) return false
+  const since = tick - stop.first - nth * stop.shift
+  return since >= 0 && since % stop.every < stop.length
+}
+
 export function createSim(level: Level, placed: Piece[]): Sim {
   // Sorting by position makes the result independent of the order pieces were built in.
   const pieces = [...level.fixed, ...placed].sort((a, b) => a.z - b.z || a.x - b.x)
   const links = linksOf(pieces, level.aisles, indexCells(pieces))
   const indexOf = new Map(pieces.map((p, i) => [p, i]))
+  const numbers = level.stops ? numbersOf(links) : null
   const stations = pieces.map((piece): Station => {
     const isSource = piece.type === 'source'
+    const stop = level.stops?.find((x) => x.type === piece.type) ?? null
     return {
       piece,
       part: null,
       t: 0,
-      cycle: isSource ? level.sources[piece.slot ?? 0].every : CATALOG[piece.type].cycle,
+      cycle: isSource
+        ? level.sources[piece.slot ?? 0].every
+        : piece.type === 'arm'
+          ? armCycle(piece, level.aisles)
+          : CATALOG[piece.type].cycle,
+      stop,
+      nth: stop ? (numbers?.get(piece) ?? 0) % rowsOf(stop) : 0,
+      down: 0,
+      halted: false,
       age: 0,
       lid: null,
       lidAge: 0,
@@ -138,6 +166,7 @@ export function createSim(level: Level, placed: Piece[]): Sim {
     clockStart: null,
     lastChange: 0,
     status: 'running',
+    waited: { count: 0, cells: [] },
   }
   for (const s of stations) if (s.piece.type === 'source') refill(sim, s, s.cycle)
   return sim
@@ -162,8 +191,12 @@ const wayOf = (sim: Sim, s: Station): Way => {
 
 const fits = (way: Way, exit: Way) => way === 'any' || exit === 'any' || way === exit
 
+/** Whether a station stands still by plan right now. It then neither works nor takes nor gives. */
+export const isDown = (sim: Sim, s: Station) => isStopped(s.stop, s.nth, sim.tick)
+
 /** Whether a station could take this very part now. */
 function hasRoom(sim: Sim, s: Station, part: Part): boolean {
+  if (isDown(sim, s)) return false
   switch (s.piece.type) {
     case 'assembler':
       return part.shape === 'box' ? !s.part : part.shape === 'sheet' && !s.lid
@@ -186,10 +219,12 @@ export function step(sim: Sim): SimEvent[] {
   for (const i of sim.order) pull(sim, i, events)
 
   const { docks } = sim.level
-  if (sim.level.sources.some((s) => !isOn(s.rhythm, sim.tick)) || docks.some((d) => !isOn(d.rhythm, sim.tick))) {
+  const pause = sim.level.sources.some((s) => !isOn(s.rhythm, sim.tick)) || docks.some((d) => !isOn(d.rhythm, sim.tick))
+  if (pause || sim.stations.some((s) => isDown(sim, s))) {
     // Standing still during a planned pause is not being stuck.
     sim.lastChange = sim.tick
   }
+  if (sim.level.why) watchQueue(sim)
   if (sim.status === 'running') {
     if (docks.every((d, i) => sim.delivered[i] >= d.perMinute)) sim.status = 'met'
     else if (sim.clockStart !== null && sim.tick - sim.clockStart >= MINUTE) sim.status = 'short'
@@ -200,6 +235,22 @@ export function step(sim: Sim): SimEvent[] {
   return events
 }
 
+/** Keeps the fullest picture of what waited between the machine and the dock while no truck was there. */
+function watchQueue(sim: Sim) {
+  if (sim.level.docks.every((d) => isOn(d.rhythm, sim.tick))) return
+  const behind = new Set<number>()
+  const todo = sim.stations.flatMap((s) => (s.piece.type === sim.level.why!.type ? s.exits.map((e) => e.to) : []))
+  while (todo.length) {
+    const i = todo.pop()!
+    if (behind.has(i) || sim.stations[i].piece.type === 'dock') continue
+    behind.add(i)
+    todo.push(...sim.stations[i].exits.map((e) => e.to))
+  }
+  const full = [...behind].map((i) => sim.stations[i]).filter((s) => s.part)
+  const count = full.reduce((n, s) => n + 1 + s.queue.length, 0)
+  if (count > sim.waited.count) sim.waited = { count, cells: full.map((s) => ({ x: s.piece.x, z: s.piece.z, n: 1 + s.queue.length })) }
+}
+
 function advance(sim: Sim, s: Station, i: number, events: SimEvent[]) {
   const { type } = s.piece
   for (const q of s.queue) if (q.t < s.cycle) q.t++
@@ -207,6 +258,11 @@ function advance(sim: Sim, s: Station, i: number, events: SimEvent[]) {
   s.empty = s.part ? 0 : s.empty + 1
   s.age++
   s.lidAge++
+  s.halted = isDown(sim, s)
+  if (s.halted) {
+    if (s.started) s.down++
+    return
+  }
   if (waits) {
     if (s.started) s.idle++
     return
@@ -282,7 +338,7 @@ function pull(sim: Sim, i: number, events: SimEvent[]) {
     for (let k = 1; k <= n && !took; k++) {
       const slot = (taker.lastGiver + k) % n
       const giver = sim.stations[taker.givers[slot]]
-      if (!isDone(giver) || !hasRoom(sim, taker, giver.part!)) continue
+      if (!isDone(giver) || isDown(sim, giver) || !hasRoom(sim, taker, giver.part!)) continue
       const exit = nextExit(sim, giver)
       if (exit < 0 || giver.exits[exit].to !== i) continue
       hand(sim, giver, taker, exit)
@@ -354,7 +410,7 @@ export function wayOutOf(sim: Sim, s: Station): Dir {
 export const hasWayOut = (sim: Sim, s: Station) => s.exits.some((e) => fits(wayOf(sim, s), e.way))
 
 export const busyShare = (s: Station) => {
-  const total = s.busy + s.blocked + s.idle
+  const total = s.busy + s.blocked + s.idle + s.down
   return total === 0 ? 0 : s.busy / total
 }
 

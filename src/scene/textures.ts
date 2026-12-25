@@ -237,6 +237,48 @@ export function chartTexture() {
   return finish(el)
 }
 
+/** A maintenance plan on brown paper: weeks across, machines down, and a hatched bar for every stop. */
+export function planTexture() {
+  const [W, H] = [1024, 720]
+  const [el, g] = canvas(W, H)
+  const r = rng(71)
+  g.fillStyle = '#a58c68'
+  g.fillRect(0, 0, W, H)
+  g.fillStyle = 'rgba(58,34,18,.12)'
+  for (let i = 0; i < 900; i++) g.fillRect(r() * W, r() * H, 1 + r() * 14, 1)
+  for (let x = 0; x <= W; x += 64) {
+    g.fillStyle = 'rgba(50,28,14,.4)'
+    g.fillRect(x, 0, x % 256 ? 1 : 3, H)
+  }
+  const row = 40
+  for (let y = 0; y * row < H; y++) {
+    g.fillStyle = 'rgba(50,28,14,.32)'
+    g.fillRect(0, y * row, W, 1)
+    for (let x = r() * 160; x < W; x += 170 + r() * 190) {
+      const w = 40 + r() * 80
+      const stop = r() < 0.62
+      g.save()
+      g.beginPath()
+      g.rect(x, y * row + 8, w, row - 16)
+      g.fillStyle = stop ? 'rgba(150,42,22,.72)' : 'rgba(34,66,78,.6)'
+      g.fill()
+      g.clip()
+      if (stop) {
+        g.strokeStyle = 'rgba(240,215,170,.45)'
+        g.lineWidth = 5
+        for (let d = -row; d < w + row; d += 14) {
+          g.beginPath()
+          g.moveTo(x + d, (y + 1) * row)
+          g.lineTo(x + d + row, y * row)
+          g.stroke()
+        }
+      }
+      g.restore()
+    }
+  }
+  return finish(el)
+}
+
 export interface TextPlate {
   texture: THREE.CanvasTexture
   draw: (paint: (g: CanvasRenderingContext2D, w: number, h: number) => void) => void

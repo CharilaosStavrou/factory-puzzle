@@ -194,12 +194,14 @@ export class Player {
 }
 
 /** Any error in the console fails the test. `save` is what the browser remembers from earlier visits. */
-export const test = base.extend<{ player: Player; save: string | undefined }>({
+export const test = base.extend<{ player: Player; save: string | undefined; allowed: RegExp | undefined }>({
   save: [undefined, { option: true }],
-  player: async ({ page, hasTouch, save }, use) => {
+  /** Errors that a test causes on purpose. */
+  allowed: [undefined, { option: true }],
+  player: async ({ page, hasTouch, save, allowed }, use) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
-    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+    page.on('console', (m) => m.type() === 'error' && !allowed?.test(m.text()) && errors.push(m.text()))
     const player = new Player(page, !!hasTouch)
     await player.open(save)
     await use(player)
