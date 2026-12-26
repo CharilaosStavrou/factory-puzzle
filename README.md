@@ -56,6 +56,12 @@ All 3D models, textures, icons, sounds, levels and code were made for this game.
 
 It is built with React, three.js, React Three Fiber, React Postprocessing, postprocessing, N8AO and Zustand. The full list with licences is on the credits page in the game.
 
+## Licence
+
+Factory Puzzle is released under the [MIT licence](LICENSE), © 2026 Charilaos Stavrou.
+
+Third-party assets and libraries are not covered by it. They keep their own licences: the font files in `src/fonts` stay under the [SIL Open Font License 1.1](src/fonts/LICENSE.txt), and every library stays under the licence it comes with.
+
 ---
 
 # For developers
