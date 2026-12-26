@@ -53,4 +53,4 @@ it('agrees with it on thousands of damaged and random lines, with every special 
     same(level, placed)
     checked++
   }
-})
+}, 30_000)

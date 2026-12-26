@@ -11,13 +11,16 @@ import { THEMES, type ThemeName } from './themes'
  *
  * Times are counted in steps. `tools/daily.ts` writes these lines and `decodeDaily` reads them.
  */
-const KIND: Record<string, PartKind> = {
+export const KIND: Record<string, PartKind> = {
   s: { shape: 'sheet', paint: 'none' },
   b: { shape: 'box', paint: 'none' },
   c: { shape: 'crate', paint: 'none', lid: 'none' },
   S: { shape: 'sheet', paint: 'blue' },
   B: { shape: 'box', paint: 'blue' },
   C: { shape: 'crate', paint: 'blue', lid: 'blue' },
+  // Crates in two colours: only the lid is blue, or only the box.
+  d: { shape: 'crate', paint: 'none', lid: 'blue' },
+  D: { shape: 'crate', paint: 'blue', lid: 'none' },
   x: { shape: 'box', paint: 'none', cracked: true },
   y: { shape: 'sheet', paint: 'none', cracked: true },
 }
@@ -31,7 +34,7 @@ const PIECE: Record<string, PieceType> = {
   k: 'scanner',
   z: 'sorter',
 }
-const letterOf = <T>(table: Record<string, T>, value: T) =>
+export const letterOf = <T>(table: Record<string, T>, value: T) =>
   Object.keys(table).find((k) => JSON.stringify(table[k]) === JSON.stringify(value)) ?? '?'
 
 const rhythmText = (r?: Rhythm) => (r ? `/${r.on}.${r.off}` : '')

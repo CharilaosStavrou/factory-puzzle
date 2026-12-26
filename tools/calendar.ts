@@ -10,14 +10,14 @@ import { scoreOf, type Kept } from './daily'
 import { fastRun } from './fast'
 import { pick, rng } from './random'
 import { draw, flows, search } from './search'
+import { machinesOf } from './shape'
 
 /**
- * Spreads a pool of puzzles over the year: `node calendar.mjs plan <out> <pool files...>` picks and
- * orders them, `node calendar.mjs check <in> <out> <part> <parts> <seconds>` searches every one of them
- * again with fresh seeds,
- * `node calendar.mjs spares <out> <plan> <checked files...> -- <pool files...>` finds replacements for
- * puzzles whose best line turned out to do without their key piece, and `node calendar.mjs ship
- * <checked files...>` puts it all together and writes the two files.
+ * Keeps the year of daily puzzles varied. `node calendar.mjs renew <out> <seed> <pool files...>` leaves the days
+ * that have been played and as many others as it can, and fills the rest from a pool of new puzzles.
+ * `node calendar.mjs check <in> <out> <part> <parts> <seconds>` searches the new ones again with fresh
+ * seeds. A better line can turn a puzzle into one that is there too often, so both take turns until
+ * nothing changes. `node calendar.mjs ship <file>` then writes the two files of the game.
  */
 export interface Day extends Kept {
   day: number
@@ -44,71 +44,153 @@ function dull(level: Level, k: Kept) {
   return best.filter((p) => p.type === 'belt').length > 12 || best.every((p) => p.type === 'belt' || plain.has(at(p)))
 }
 
-function plan(out: string, files: string[]) {
-  const seen = new Set<string>()
+/** Days that somebody may have played already, somewhere in the world, when the year was last changed. */
+export const PLAYED = 7
+/** Nearly the same answer means the same machines, however they stand on the floor. */
+export const SAME_ANSWER = 8
+/** Too much alike or too tedious, found by playing them: 31 May, 18 July and 28 November 2027. */
+const WEAK = [161, 209, 342]
+
+interface Slot extends Kept {
+  machinery: string
+  /** The day it is on now, if it is not new. */
+  home: number
+}
+
+function renew(out: string, seed: number, files: string[]) {
+  const lines = (JSON.parse(readFileSync('src/daily/year.json', 'utf8')) as { puzzles: string[] }).puzzles
+  const known = JSON.parse(readFileSync('tools/year-solutions.json', 'utf8')) as {
+    best: string
+    plain: string
+    score: number
+    tries: number
+  }[]
+  const slot = (k: Kept, home: number): Slot => {
+    const level = decodeDaily(k.line, 'x', '')
+    return { ...(home < 0 ? rescore(k) : k), home, machinery: machinesOf(placedOn(level, k.best)) }
+  }
+  const now = lines.map((line, i) => {
+    const { best, plain, score, tries } = known[i]
+    const theme = line.split(';')[0] as ThemeName
+    return slot({ line, theme, score, tries, pieces: 0, machines: 0, rounds: ROUNDS, best: best.split('|'), plain: plain.split('|') }, i)
+  })
   // A later file replaces the same puzzle in an earlier one, so checked versions win over raw ones.
   const latest = new Map<string, Kept>()
-  for (const k of files.flatMap(read) as Kept[]) latest.set(k.line.slice(0, k.line.lastIndexOf(';')), k)
-  const pool = [...latest.values()]
-    .filter((k: Kept) => {
-      const level = decodeDaily(k.line, 'x', '')
-      if (!flows(level, placedOn(level, k.best))) return false
-      if (dull(level, k)) return false
-      const key = shapeOf(k)
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
-    .map((k: Kept) => {
-      const level = decodeDaily(k.line, 'x', '')
-      return { ...k, score: scoreOf(level, placedOn(level, k.plain), placedOn(level, k.best, 500), k.tries) }
-    })
-    .sort((a: Kept, b: Kept) => a.score - b.score) as Kept[]
-  console.log(`${pool.length} different puzzles in the pool, ${DAYS} needed`)
-  const weeks = DAYS / 7
-  if (pool.length < DAYS) throw new Error('The pool is too small.')
-  const bands = Array.from({ length: 7 }, (_, d) => pool.slice(Math.floor((d * pool.length) / 7), Math.floor(((d + 1) * pool.length) / 7)))
-  const r = rng(20261221)
-  // Go through the year and take, from the band of each weekday, a theme that has not been on lately.
-  for (let attempt = 0; attempt < 4000; attempt++) {
-    const rest = bands.map((b) => [...b])
-    const year: Kept[] = []
-    for (let day = 0; day < DAYS; day++) {
-      const band = rest[day % 7]
-      const spare = band.length - (weeks - Math.floor(day / 7) - 1)
-      const lately = (k: Kept, n: number) => year.slice(-n).some((y) => y.theme === k.theme)
-      const first = (k: Kept) => day === DAYS - 1 && k.theme === year[0].theme
-      const fits = band.filter((k) => !lately(k, 1) && !first(k))
-      // Best is a theme that was on neither in the last days nor on this weekday lately.
-      const weekly = (k: Kept, weeks: number) =>
-        Array.from({ length: weeks }, (_, w) => year[day - 7 * (w + 1)]).some((y) => y?.theme === k.theme)
-      const options =
-        [
-          fits.filter((k) => !lately(k, 3) && !weekly(k, 2)),
-          fits.filter((k) => !lately(k, 2) && !weekly(k, 1)),
-          fits.filter((k) => !weekly(k, 1)),
-          fits,
-        ].find((list) => list.length) ?? []
-      if (spare < 1 || !options.length) break
-      // A theme that is still left often has to come soon, or the last weeks would be all alike.
-      const left = (k: Kept) => band.filter((x) => x.theme === k.theme).length
-      const most = Math.max(...options.map(left))
-      const taken = pick(
-        r,
-        options.filter((k) => left(k) >= most * 0.7),
-      )
-      band.splice(band.indexOf(taken), 1)
-      year.push(taken)
+  for (const k of files.flatMap(read) as Kept[]) latest.set(headOf(k), k)
+  const seen = new Set(now.flatMap((d) => [headOf(d), shapeOf(d)]))
+  const fresh = [...latest.values()].filter((k) => {
+    const level = decodeDaily(k.line, 'x', '')
+    if (seen.has(headOf(k)) || seen.has(shapeOf(k)) || dull(level, k) || !usesKey(k.line, k.best)) return false
+    if (!flows(level, placedOn(level, k.best)) || meets(level, k.plain)) return false
+    seen.add(shapeOf(k))
+    return true
+  })
+  const weak = WEAK.map((d) => lines[d])
+  const all = [...now.filter((d) => !weak.includes(d.line)), ...fresh.map((k) => slot(k, -1))]
+
+  const r = rng(seed)
+  const weekday = Array.from({ length: 7 }, (_, d) => now.filter((_, i) => i % 7 === d).reduce((n, x) => n + x.score, 0) / (DAYS / 7))
+  // Start from the year as it is. The weak days and the surplus are pushed out by the costs below.
+  const year = now.map((d) => (weak.includes(d.line) ? all.find((k) => k.home < 0)! : d))
+  const inUse = new Map<Slot, number>()
+  year.forEach((d) => inUse.set(d, (inUse.get(d) ?? 0) + 1))
+  const often = new Map<string, number>()
+  year.forEach((d) => often.set(d.machinery, (often.get(d.machinery) ?? 0) + 1))
+  const BLOCK = 21
+  const lids = Array<number>(DAYS / BLOCK).fill(0)
+  year.forEach((d, i) => d.theme === 'crate' && lids[Math.floor(i / BLOCK)]++)
+
+  const at = (i: number) => year[(i + DAYS) % DAYS]
+  /** What is wrong with one day and its neighbourhood. */
+  const local = (i: number) => {
+    const d = at(i)
+    const home = (i + DAYS) % DAYS
+    const day = home % 7
+    let cost = 0.25 * (d.score - weekday[day]) ** 2 - (d.home === home ? 20 : 0) + (d.home >= 0 && d.home !== home ? 5 : 0)
+    if (day > 0) cost += 60 * Math.max(0, at(i - 1).score - d.score)
+    for (let k = 1; k <= 10; k++) {
+      const o = at(i - k)
+      if (k === 1 && o.theme === d.theme) cost += 60
+      if (o.machinery === d.machinery) cost += k < 5 ? 28 : 10
     }
-    if (year.length < DAYS) continue
-    write(
-      out,
-      year.map((k, day) => ({ ...k, day })),
-    )
-    console.log(`planned after ${attempt + 1} attempts`)
-    return
+    return cost
   }
-  throw new Error('No order found.')
+  const surplus = (n: number) => 60 * Math.max(0, n - SAME_ANSWER)
+  // Between two and four lids in every three weeks.
+  const lidCost = (n: number) => 30 * Math.max(0, 2 - n) + 20 * Math.max(0, n - 4)
+  const total = () => {
+    let sum = [...often.values()].reduce((n, x) => n + surplus(x), 0) + lids.reduce((n, x) => n + lidCost(x), 0)
+    for (let i = 0; i < DAYS; i++) sum += local(i)
+    return sum
+  }
+  /** Everything a week touches: itself, and the ten days after it that look back on it. */
+  const around = (week: number) => {
+    let sum = 0
+    for (let i = week * 7; i < week * 7 + 17; i++) sum += local(i)
+    return sum
+  }
+  const take = (i: number, by: 1 | -1) => {
+    const d = year[i]
+    const n = often.get(d.machinery) ?? 0
+    often.set(d.machinery, n + by)
+    inUse.set(d, (inUse.get(d) ?? 0) + by)
+    let delta = surplus(n + by) - surplus(n)
+    if (d.theme === 'crate') {
+      const block = Math.floor(i / BLOCK)
+      delta += lidCost(lids[block] + by) - lidCost(lids[block])
+      lids[block] += by
+    }
+    return delta
+  }
+  /** Puts another puzzle into a week. The week is then in order of difficulty again, apart from played days. */
+  const put = (i: number, d: Slot) => {
+    let delta = take(i, -1)
+    year[i] = d
+    delta += take(i, 1)
+    const from = Math.max(PLAYED, i - (i % 7))
+    const free = year.slice(from, i - (i % 7) + 7).sort((a, b) => a.score - b.score)
+    year.splice(from, free.length, ...free)
+    return delta
+  }
+  const STEPS = 6_000_000
+  for (let step = 0; step < STEPS; step++) {
+    const heat = 20 * (1 - step / STEPS) ** 2 + 0.02
+    const i = PLAYED + Math.floor(r() * (DAYS - PLAYED))
+    const week = Math.floor(i / 7)
+    const j = PLAYED + Math.floor(r() * (DAYS - PLAYED))
+    const other = Math.floor(j / 7)
+    // Weeks close to each other share their neighbourhood, which would be counted twice.
+    const apart = Math.abs(week - other)
+    const swap = r() < 0.35 && apart > 3 && apart < DAYS / 7 - 3
+    const [a, b] = [year[i], year[j]]
+    const next = swap ? b : r() < 0.3 && !inUse.get(now[i]) ? now[i] : pick(r, all)
+    if (!swap && (inUse.get(next) || weak.includes(next.line))) continue
+    // Time is better spent on puzzles that there is still room for.
+    if (!swap && next.machinery !== a.machinery && (often.get(next.machinery) ?? 0) >= SAME_ANSWER && r() < 0.95) continue
+    const before = around(week) + (swap ? around(other) : 0)
+    let delta = put(i, next) + (swap ? put(j, a) : 0)
+    delta += around(week) + (swap ? around(other) : 0) - before
+    if (delta <= 0 || r() < Math.exp(-delta / heat)) continue
+    put(year.indexOf(next), a)
+    if (swap) put(year.indexOf(a, other * 7), b)
+  }
+  const counts = [...often.values()].sort((a, b) => b - a)
+  const slipping = year.filter((d, i) => i % 7 > 0 && year[i - 1].score > d.score).length
+  const beside = year.filter((d, i) => d.theme === at(i + 1).theme).length
+  console.log(
+    `cost ${total().toFixed(0)}; ${all.length} candidates; ${year.filter((d, i) => d.home === i).length} days unchanged, ${year.filter((d) => d.home < 0).length} new;`,
+    `machines ${counts.filter(Boolean).length} sets, at most ${counts[0]} days; lids ${lids.reduce((a, b) => a + b)} (${lids.join(' ')}); ${slipping} slips, ${beside} themes repeated`,
+  )
+  const stock = new Map<string, number>()
+  for (const k of all) stock.set(k.machinery, (stock.get(k.machinery) ?? 0) + 1)
+  const room = [...stock.values()].reduce((n, x) => n + Math.min(SAME_ANSWER, x), 0)
+  console.log(`the pool could fill ${room} of ${DAYS} days`)
+  const over = [...often].filter(([, n]) => n > SAME_ANSWER)
+  if (over.length) console.log(`too often: ${over.map(([m, n]) => `${m} ${n}`).join('; ')}`)
+  write(
+    out,
+    year.map(({ home, machinery, ...d }, day) => ({ ...d, day, was: home, machinery })),
+  )
 }
 
 /** Rounds of fresh searching that every shipped puzzle has been through. */
@@ -116,7 +198,7 @@ const ROUNDS = 3
 
 /** Tightens the limits if a fresh search finds a better line, so that "our best" is worth the name. */
 function check(input: string, out: string, part: number, parts: number, seconds: number) {
-  const days = (read(input) as Day[]).filter((d) => d.day % parts === part)
+  const days = (read(input) as Day[]).filter((d) => (d.rounds ?? 0) < ROUNDS).filter((_, i) => i % parts === part)
   const due = days.reduce((n, d) => n + ROUNDS - (d.rounds ?? 0), 0)
   const ms = (seconds * 1000) / Math.max(1, due) / 2
   const improved = Array<number>(ROUNDS).fill(0)
@@ -143,52 +225,6 @@ function check(input: string, out: string, part: number, parts: number, seconds:
   }
   write(out, days)
   console.log(`part ${part}: ${days.length} puzzles, ${due} searches, improved per round: ${improved}`)
-}
-
-/** All orders of a week. */
-function orders<T>(list: T[]): T[][] {
-  return list.length < 2 ? [list] : list.flatMap((x, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((o) => [x, ...o]))
-}
-
-/** By how much a week gets easier where it should get harder. */
-const slips = (week: Day[]) => week.reduce((n, d, i) => n + (i ? Math.max(0, week[i - 1].score - d.score) : 0), 0)
-/** Whether no theme follows itself anywhere, also from the last day to the first. */
-const mixed = (year: Day[]) => year.every((d, i) => d.theme !== year[(i + 1) % year.length].theme)
-
-/**
- * A better line can change how hard a puzzle is. Every week is put in order again. Where that would put
- * a theme next to itself, a day changes places with the same weekday of another week.
- */
-function sortWeeks(days: Day[]): Day[] {
-  const year = [...days]
-  const weekOf = (w: number) => year.slice(w * 7, w * 7 + 7)
-  const put = (w: number, week: Day[]) => year.splice(w * 7, 7, ...week)
-  const settle = (w: number) => {
-    const before = weekOf(w)
-    for (const o of orders(before)) {
-      if (slips(o) > 0) continue
-      put(w, o)
-      if (mixed(year)) return true
-    }
-    put(w, before)
-    return false
-  }
-  const weeks = year.length / 7
-  for (let w = 0; w < weeks; w++) {
-    if (slips(weekOf(w)) === 0 || settle(w)) continue
-    search: for (let d = 0; d < 7; d++) {
-      for (let v = 0; v < weeks; v++) {
-        const [a, b] = [w * 7 + d, v * 7 + d]
-        if (v === w || slips(weekOf(v)) > 0) continue
-        const swap = () => ([year[a], year[b]] = [year[b], year[a]])
-        swap()
-        if (slips(weekOf(v)) === 0 && settle(w) && mixed(year)) break search
-        swap()
-      }
-    }
-    if (slips(weekOf(w)) > 0) throw new Error(`week ${w} cannot be put in order`)
-  }
-  return year.map((d, day) => ({ ...d, day }))
 }
 
 /** The piece each kind of puzzle is about. Its hints name it, so the best line has to use it. */
@@ -223,53 +259,12 @@ const rescore = <T extends Kept>(k: T): T => {
   return { ...k, score: scoreOf(level, placedOn(level, k.plain), placedOn(level, k.best, 500), k.tries) }
 }
 
-/** For every day whose best line lost its key piece: a few unused puzzles of about the same difficulty. */
-function spares(out: string, planned: string, checked: string[], pool: string[]) {
-  const was = new Map((read(planned) as Day[]).map((d) => [d.day, d.score]))
-  const days = checked.flatMap(read) as Day[]
-  const used = new Set(days.map(headOf))
-  const shapes = new Set(days.map(shapeOf))
-  const free = (pool.flatMap(read) as Kept[])
-    .filter((k) => {
-      const level = decodeDaily(k.line, 'x', '')
-      return (
-        !used.has(headOf(k)) &&
-        !shapes.has(shapeOf(k)) &&
-        flows(level, placedOn(level, k.best)) &&
-        !dull(level, k) &&
-        usesKey(k.line, k.best)
-      )
-    })
-    .map(rescore)
-  const chosen: Kept[] = []
-  for (const d of days.filter((x) => !usesKey(x.line, x.best))) {
-    const near = free.sort((a, b) => Math.abs(a.score - was.get(d.day)!) - Math.abs(b.score - was.get(d.day)!))
-    chosen.push(...near.splice(0, 3))
-  }
-  write(
-    out,
-    chosen.map((k, i) => ({ ...k, rounds: 0, day: 1000 + i })),
-  )
-  console.log(`${chosen.length} spares`)
-}
-
-function ship(files: string[]) {
-  const all = (files.flatMap(read) as Day[]).map(rescore).sort((a, b) => a.day - b.day)
-  const extra = all.filter((d) => d.day >= 1000 && usesKey(d.line, d.best))
-  const year = all.filter((d) => d.day < 1000)
-  for (const d of year.filter((x) => !usesKey(x.line, x.best))) {
-    const [before, after] = [year[(d.day + DAYS - 1) % DAYS], year[(d.day + 1) % DAYS]]
-    const middle = d.day % 7 === 0 ? after.score - 0.5 : d.day % 7 === 6 ? before.score + 0.5 : (before.score + after.score) / 2
-    const fits = extra.filter((e) => e.theme !== before.theme && e.theme !== after.theme)
-    const taken = fits.reduce((a, b) => (Math.abs(b.score - middle) < Math.abs(a.score - middle) ? b : a))
-    extra.splice(extra.indexOf(taken), 1)
-    console.log(
-      `day ${d.day}: ${d.theme} ${d.score.toFixed(1)} replaced by ${taken.theme} ${taken.score.toFixed(1)}, between ${before.score.toFixed(1)} and ${after.score.toFixed(1)}`,
-    )
-    year[d.day] = { ...taken, day: d.day }
-  }
-  const days = sortWeeks(year)
-  const bad = days.filter((d) => !earnsAll(decodeDaily(d.line, 'x', ''), d.best) || meets(decodeDaily(d.line, 'x', ''), d.plain))
+function ship(file: string) {
+  const days = read(file) as Day[]
+  const bad = days.filter((d) => {
+    const level = decodeDaily(d.line, 'x', '')
+    return !earnsAll(level, d.best) || meets(level, d.plain) || !usesKey(d.line, d.best) || (d.rounds ?? 0) < ROUNDS
+  })
   if (days.length !== DAYS || bad.length) throw new Error(`${days.length} days, not good: ${bad.map((d) => d.day)}`)
   writeFileSync('src/daily/year.json', `${JSON.stringify({ puzzles: days.map((d) => d.line) }, null, 0)}\n`)
   // Only for the tests and the report. The game never loads it.
@@ -286,10 +281,6 @@ function earnsAll(level: Level, map: string[]) {
 }
 const meets = (level: Level, map: string[]) => fastRun(level, placedOn(level, map)).met
 
-if (mode === 'plan') plan(args[0], args.slice(1))
+if (mode === 'renew') renew(args[0], +args[1], args.slice(2))
 if (mode === 'check') check(args[0], args[1], +args[2], +args[3], +args[4])
-if (mode === 'spares') {
-  const cut = args.indexOf('--')
-  spares(args[0], args[1], args.slice(2, cut), args.slice(cut + 1))
-}
-if (mode === 'ship') ship(args)
+if (mode === 'ship') ship(args[0])

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { decodeDaily, encodeDaily } from '../src/daily/code'
 import { DAYS, FIRST_DAY, puzzleOf } from '../src/daily/day'
@@ -7,8 +8,9 @@ import { placedOn } from '../src/levels/map'
 import { costOf } from '../src/sim/grid'
 import { judge } from '../src/sim/report'
 import { planOf } from '../src/sim/plan'
-import { usesKey } from './calendar'
+import { PLAYED, SAME_ANSWER, usesKey } from './calendar'
 import { flows } from './search'
+import { answerOf, machinesOf } from './shape'
 import solutions from './year-solutions.json'
 
 const days = year.puzzles.map((line, i) => ({
@@ -51,6 +53,36 @@ describe('the year of daily puzzles', () => {
     expect(new Set(days.map((d) => d.line)).size).toBe(DAYS)
     expect(new Set(days.map((d) => `${d.theme} ${d.best}`)).size).toBe(DAYS)
     days.forEach((d, i) => expect(d.theme, `day ${i}`).not.toBe(days[(i + 1) % DAYS].theme))
+  })
+
+  it('never changes a day that people may have played already', () => {
+    // The days up to 27 December 2026, exactly as they were first published.
+    const played = createHash('sha256').update(year.puzzles.slice(0, 7).join('\n')).digest('hex')
+    expect(played).toBe('edc5c3117b27de2bea570c207a672def8b4c4cd290a8b858d354ab5816c6654e')
+    expect(PLAYED).toBeGreaterThanOrEqual(7)
+  })
+
+  it('has nearly the same answer on 8 days at most', () => {
+    const [answers, sets] = [new Map<string, number>(), new Map<string, number>()]
+    for (const { level, best } of days) {
+      const placed = placedOn(level, best.split('|'))
+      for (const [map, key] of [
+        [answers, answerOf(level, placed)],
+        // Stricter: the same machines count as the same answer, however they are arranged.
+        [sets, machinesOf(placed)],
+      ] as const)
+        map.set(key, (map.get(key) ?? 0) + 1)
+    }
+    expect(Math.max(...answers.values())).toBeLessThanOrEqual(SAME_ANSWER)
+    expect(Math.max(...sets.values())).toBeLessThanOrEqual(SAME_ANSWER)
+  })
+
+  it('joins a lid to a box again and again, the whole year through', () => {
+    const lids = days.filter((d) => d.level.docks.some((o) => o.wants.shape === 'crate')).map((d) => d.i)
+    expect(lids.length).toBeGreaterThanOrEqual(24)
+    for (const i of lids) expect(days[i].best).toContain('J')
+    lids.forEach((day, k) => k && expect(day - lids[k - 1], `before day ${day}`).toBeLessThanOrEqual(35))
+    expect(lids[0]).toBeLessThan(35)
   })
 
   it('gets harder from every Monday to every Sunday', () => {

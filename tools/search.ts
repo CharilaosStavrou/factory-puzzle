@@ -194,7 +194,12 @@ const LETTER: Partial<Record<Piece['type'], string>> = {
 }
 
 /** How much a floor can give: the best any line delivered to each dock while the search asked for far too much. */
-export function most(level: Level, tries: number, seed: number): { delivered: number[]; pieces: Piece[] } {
+export function most(
+  level: Level,
+  tries: number,
+  seed: number,
+  from: Piece[][] = [],
+): { delivered: number[]; pieces: Piece[]; share: number } {
   const greedy = { ...level, docks: level.docks.map((d) => ({ ...d, perMinute: Math.ceil(d.perMinute * 1.6) })) }
   let top = { delivered: level.docks.map(() => 0), pieces: [] as Piece[], share: 0 }
   search(greedy, {
@@ -202,6 +207,7 @@ export function most(level: Level, tries: number, seed: number): { delivered: nu
     tries,
     seed,
     thrift: 0.08,
+    from,
     seen(pieces, delivered) {
       // With two orders, the weaker one decides.
       const share = Math.min(...delivered.map((n, i) => n / level.docks[i].perMinute))

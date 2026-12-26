@@ -20,7 +20,7 @@ const blueCrate: PartKind = { shape: 'crate', paint: 'blue', lid: 'blue' }
 const crackedBox: PartKind = { ...box, cracked: true }
 const s = (n: number) => Math.round(n * TICKS)
 
-interface Plan {
+export interface Plan {
   theme: ThemeName
   rows: string[]
   rules: Pick<DailyLevel, 'sources' | 'docks' | 'tray' | 'sortBy' | 'stops'>
@@ -444,7 +444,7 @@ function simple(r: Rand): Plan {
   }
 }
 
-const levelOf = (p: Plan, over: Partial<DailyLevel> = {}): Level => {
+export const levelOf = (p: Plan, over: Partial<DailyLevel> = {}): Level => {
   const draft = {
     ...p.rules,
     board: { cols: 0, rows: 0 },
@@ -577,7 +577,8 @@ export function check(p: Plan, seed: number, why: (reason: string) => void, fewe
   }
 }
 
-if (/^\d+$/.test(process.argv[2] ?? '')) {
+// Other tools import this file. It only starts by itself under its own name.
+if (/daily[^/]*\.mjs$/.test(process.argv[1] ?? '')) {
   const [seed, seconds, file] = [+process.argv[2], +process.argv[3], process.argv[4]]
   // Themes that rarely pass the check can be asked for by name, and then get more tries.
   const only = process.argv.slice(6)
