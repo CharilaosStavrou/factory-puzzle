@@ -186,6 +186,23 @@ describe('help', () => {
     expect(nextHint(s())).toBeNull()
   })
 
+  it('lights up the free sides of the source after a failed run in level 2, until one is used', () => {
+    open('wet-paint')
+    load(SOLUTIONS['wet-paint'].naive.map)
+    expect(nextHint(s())).toBeNull()
+    finishWith(SOLUTIONS['wet-paint'].naive.map)
+    actions.stop()
+    expect(nextHint(s())).toEqual({
+      kind: 'sides',
+      cells: [
+        { x: 0, z: 3 },
+        { x: 0, z: 1 },
+      ],
+    })
+    place('belt', 0, 1)
+    expect(nextHint(s())).toBeNull()
+  })
+
   it('lets a new piece glow in the tray, and is silent where nothing is new', () => {
     expect(LEVELS.map((_, i) => newPieceOf(i)).filter(Boolean)).toEqual([
       'press',

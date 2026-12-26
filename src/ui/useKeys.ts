@@ -1,12 +1,13 @@
 import { useEffect } from 'react'
 import { wakeSound } from '../audio/sound'
-import { actions, levelOf, useGame, type Tool } from '../store/game'
+import { actions, HOME, isEditing, levelOf, useGame, type Tool } from '../store/game'
+import { maker } from '../store/maker'
 
 export function useKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useGame.getState()
-      if (s.panel) return
+      if (s.panel || s.levelIndex === HOME) return
       wakeSound()
       // Someone moving between buttons with Tab wants Space to press the button.
       if (e.code === 'Space' && e.target instanceof HTMLButtonElement) return
@@ -18,7 +19,9 @@ export function useKeys() {
       } else if (command && key === 'y') actions.redo()
       else if (command || e.altKey) return
       else if (e.code === 'Space') {
-        if (s.mode === 'run' || s.mode === 'result') actions.stop()
+        // In the editor there is nothing to run until the level is being solved.
+        if (isEditing(s)) maker.solve()
+        else if (s.mode === 'run' || s.mode === 'result') actions.stop()
         else actions.play()
       } else if (key === 'r') actions.rotate()
       else if (key === 'delete' || key === 'backspace') {
@@ -28,7 +31,7 @@ export function useKeys() {
         actions.cancelGhost()
         actions.chooseTool(null)
       } else if (/^[1-9]$/.test(key)) {
-        const tool = levelOf(s).tray[Number(key) - 1]
+        const tool = isEditing(s) ? undefined : levelOf(s).tray[Number(key) - 1]
         if (!tool) return
         actions.chooseTool(tool as Tool)
       } else return

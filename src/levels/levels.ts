@@ -576,3 +576,12 @@ export const STRESS: Level = {
   sortBy: 'box',
 }
 export const STRESS_PIECES = stress.pieces.filter((p) => !isBuilding(p))
+
+/** The factory that runs behind the start screen, all machines on one floor, for as long as you like to watch. */
+export const SHOWROOM: Level = {
+  ...STRESS,
+  id: 'showroom',
+  name: 'Factory Puzzle',
+  sources: [{ kinds: [sheet, sheet, box], every: seconds(0.5) }],
+  endless: true,
+}

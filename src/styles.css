@@ -13,8 +13,9 @@
   --halt: #cf3d22;
   --cobalt: #1457ff;
   --copper: #c9713a;
-  --body: 'Sofia Sans Semi Condensed Variable', 'Arial Narrow', sans-serif;
-  --tall: 'Sofia Sans Extra Condensed Variable', 'Arial Narrow', sans-serif;
+  /* `Tall` and `Body` hold the letters of the game itself. Names in other alphabets fall through to the full fonts. */
+  --body: Body, 'Sofia Sans Semi Condensed Variable', 'Arial Narrow', sans-serif;
+  --tall: Tall, 'Sofia Sans Extra Condensed Variable', 'Arial Narrow', sans-serif;
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
   color-scheme: dark;
@@ -212,6 +213,15 @@ kbd {
 
 .goods.blue {
   background: var(--cobalt);
+}
+
+/* A crate whose lid has another colour than the box. */
+.goods.none.two {
+  background: linear-gradient(var(--cobalt) 38%, var(--copper) 38%);
+}
+
+.goods.blue.two {
+  background: linear-gradient(var(--copper) 38%, var(--cobalt) 38%);
 }
 
 /* Takes the free room, and holds the clock when there are two orders. */
@@ -423,6 +433,371 @@ kbd {
   border-top: 6px solid var(--signal);
 }
 
+/* ------------------------------------------------------------ level editor */
+
+/* On a phone: the shelf in one line, the four questions, the tools, and the way on under the thumb. */
+.tray.maker {
+  grid-template: auto auto auto auto / minmax(0, 1fr) auto;
+}
+
+.maker .start {
+  grid-area: 3 / 2 / 5 / 3;
+}
+
+.maker .parts {
+  grid-area: 2 / 1 / 3 / 3;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* A half-hidden card at the edge says that there is more. */
+  mask-image: linear-gradient(90deg, #0000, #000 10px calc(100% - 34px), #0000);
+  padding: 1px 34px 1px 2px;
+  margin-inline: -4px;
+}
+
+.maker .parts::-webkit-scrollbar {
+  display: none;
+}
+
+.maker .piece {
+  flex: none;
+  width: 78px;
+  height: 66px;
+  padding: 0 4px 4px;
+  justify-items: center;
+  /* Sideways scrolls the shelf, upwards pulls the piece out. */
+  touch-action: pan-x;
+}
+
+.maker .piece .name {
+  grid-column: 1 / -1;
+  font-size: 15px;
+}
+
+.maker .piece .shot {
+  inset: 3px 0 19px;
+  display: grid;
+  place-items: center;
+  font-size: 32px;
+  color: var(--signal);
+}
+
+.maker .piece .shot img {
+  width: 58px;
+  height: 58px;
+  margin-top: -5px;
+}
+
+.maker .piece:disabled {
+  opacity: 0.38;
+}
+
+.setup {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.setup .tool {
+  color: var(--ink);
+  background: linear-gradient(#f1e2bd, #dcc68f);
+}
+
+.start.try span {
+  font: 800 19px/1 var(--tall);
+  gap: 1px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+}
+
+.start.try svg {
+  font-size: 28px;
+}
+
+.display.alert span {
+  color: #ffb49f;
+}
+
+.level .whole {
+  max-width: 230px;
+}
+
+.dialog fieldset {
+  border: 0;
+  padding: 10px 12px 12px;
+  border-radius: 12px;
+  background: #ffffff0d;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dialog legend {
+  float: left;
+  font-weight: 760;
+  font-size: 18px;
+}
+
+.stepper {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 46px 78px 46px;
+  align-items: center;
+  gap: 4px;
+}
+
+.stepper .what {
+  font-size: 17px;
+  color: #d4cdbd;
+}
+
+.stepper output {
+  text-align: center;
+  font: 800 25px/1 var(--tall);
+  font-variant-numeric: tabular-nums;
+}
+
+.step {
+  width: 46px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  font-size: 20px;
+  background: #ffffff1f;
+  touch-action: manipulation;
+}
+
+.step:active:not(:disabled) {
+  background: #ffffff3d;
+}
+
+.step:disabled {
+  opacity: 0.35;
+}
+
+.kinds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.kinds button,
+.offer button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-height: 64px;
+  padding: 5px 2px;
+  border-radius: 10px;
+  font-size: 15px;
+  line-height: 1.05;
+  color: #d4cdbd;
+  background: #0e1113;
+}
+
+.kinds .goods,
+.belt-of-kinds .goods {
+  width: 34px;
+  height: 30px;
+  font-size: 22px;
+  margin: 0;
+}
+
+.kinds button[aria-pressed='true'],
+.offer button[aria-pressed='true'],
+.belt-of-kinds button[aria-pressed='true'] {
+  outline: 3px solid var(--signal);
+  outline-offset: -1px;
+  color: var(--chalk);
+}
+
+/* A crack through the picture, so it does not depend on the word alone. */
+.goods.cracked {
+  position: relative;
+  background: #8c5a34;
+}
+
+.goods.cracked::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #120a05;
+  clip-path: polygon(52% 0, 60% 0, 47% 34%, 60% 52%, 44% 100%, 37% 100%, 50% 56%, 37% 38%);
+}
+
+.belt-of-kinds {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 10px;
+  background: #0e1113;
+}
+
+.belt-of-kinds > button:not(.step) {
+  border-radius: 9px;
+  padding: 4px 2px;
+}
+
+.belt-of-kinds .step {
+  width: 40px;
+}
+
+.belt-of-kinds .step:first-of-type,
+.belt-of-kinds .step[aria-label='One part less'] {
+  margin-left: auto;
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  text-align: left;
+  font-size: 17px;
+}
+
+.switch i,
+.offer i {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  font-size: 18px;
+  background: #0e1113;
+  box-shadow: inset 0 0 0 2px var(--steel-edge);
+}
+
+.switch[aria-checked='true'] i,
+.offer [aria-pressed='true'] i {
+  color: #fff;
+  background: var(--go);
+  box-shadow: none;
+}
+
+.offer {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.offer button {
+  position: relative;
+  text-transform: capitalize;
+  font-size: 16px;
+  padding-bottom: 7px;
+}
+
+.offer button:disabled {
+  opacity: 0.4;
+}
+
+.offer img {
+  width: 62px;
+  height: 62px;
+}
+
+.offer i {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.choices.halls,
+.choices.stops {
+  grid-auto-flow: row;
+}
+
+.choices.halls {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.choices.stops {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.choices.stops button {
+  text-transform: capitalize;
+}
+
+.choices button:disabled {
+  opacity: 0.4;
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+  font-size: 17px;
+  color: #d4cdbd;
+}
+
+.field input {
+  height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--steel-edge);
+  border-radius: 10px;
+  /* Smaller than 16px and iPhones zoom the whole page in. */
+  font: 700 19px/1 var(--body);
+  color: var(--chalk);
+  background: #0e1113;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.quiet {
+  justify-self: center;
+  min-height: 44px;
+  padding: 0 14px;
+  color: var(--dust);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.rows .hot {
+  color: #fff;
+  background: var(--halt);
+}
+
+.mine {
+  font: 820 30px/1.05 var(--tall);
+  overflow-wrap: anywhere;
+}
+
+.target {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.target div {
+  padding: 9px 12px 6px;
+  border-radius: 10px;
+  color: var(--ink);
+  background: linear-gradient(100deg, #f1e2bd, #dcc68f);
+}
+
+.target dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--faded);
+}
+
+.target dd {
+  font: 850 40px/1 var(--tall);
+}
+
+.dialog textarea {
+  resize: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /* Only for screen readers. */
 .sr {
   position: absolute;
@@ -544,6 +919,8 @@ kbd {
 
 .piece .price {
   grid-area: 2 / 2;
+  /* Always in front of the picture. */
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 3px;
@@ -1727,6 +2104,51 @@ textarea {
   }
 }
 
+@media (min-width: 760px) and (min-height: 501px) {
+  .tray.maker {
+    grid-template: auto auto auto / 1fr auto auto;
+    gap: 8px 16px;
+    max-width: calc(100vw - 36px);
+  }
+
+  .maker .display {
+    grid-column: 1 / -1;
+  }
+
+  .maker .parts {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+
+  .maker .setup {
+    grid-area: 3 / 1;
+  }
+
+  .maker .tools {
+    grid-area: 3 / 2;
+  }
+
+  /* The round button stands beside both rows, so the bar stays low and the floor gets the room. */
+  .maker .start {
+    grid-area: 2 / 3 / 4 / 4;
+  }
+
+  .maker .parts {
+    mask-image: none;
+    padding: 0;
+    margin: 0;
+    justify-content: center;
+  }
+
+  .maker .piece {
+    width: 74px;
+    height: 74px;
+  }
+
+  .setup {
+    grid-template-columns: repeat(4, 64px);
+  }
+}
+
 /* Low laptop windows: the whole verdict has to fit under the ticket. */
 @media (min-width: 760px) and (min-height: 501px) and (max-height: 760px) {
   .result {
@@ -2034,6 +2456,15 @@ textarea {
     inset: 6px 0 16px 8px;
   }
 
+  .pieces:has(.piece:nth-child(4)) .name {
+    font: 700 16px/1.1 var(--tall);
+  }
+
+  /* Three or four cards: the price gets a line of its own, and the picture stays below it. */
+  .pieces:has(.piece:nth-child(3)) .shot {
+    inset: 17px 0 13px;
+  }
+
   .tool {
     height: 44px;
     font-size: 12.5px;
@@ -2103,6 +2534,65 @@ textarea {
     min-height: 44px;
     padding: 0 10px;
     font-size: 15.5px;
+  }
+}
+
+@media (max-height: 500px) and (min-width: 560px) {
+  .tray.maker {
+    grid-template: auto / minmax(0, 1fr);
+  }
+
+  .maker .parts,
+  .maker .start {
+    grid-area: auto;
+  }
+
+  .maker .piece {
+    width: 62px;
+    height: 54px;
+  }
+
+  .maker .piece .shot img {
+    width: 46px;
+    height: 46px;
+  }
+
+  .maker .piece .name {
+    font-size: 13.5px;
+  }
+
+  .maker .piece .shot {
+    inset: 1px 0 16px;
+    font-size: 26px;
+  }
+
+  .maker .parts {
+    width: calc(100% + 8px);
+  }
+
+  .setup {
+    width: 100%;
+  }
+
+  .maker .tool {
+    height: 40px;
+  }
+
+  .start.try {
+    width: 70px;
+    height: 70px;
+  }
+
+  .start.try span {
+    font-size: 15px;
+  }
+
+  .start.try svg {
+    font-size: 21px;
+  }
+
+  .level .whole {
+    max-width: 90px;
   }
 }
 
@@ -2222,6 +2712,11 @@ textarea {
     inset: 0 0 19px 14px;
   }
 
+  /* Three cards: the picture moves down, out of the way of the price. */
+  .pieces:has(.piece:nth-child(3)) .shot {
+    inset: 19px 0 17px;
+  }
+
   /* Four cards: smaller lettering, and the price in the corner. */
   .pieces:has(.piece:nth-child(4)) {
     gap: 5px;
@@ -2232,18 +2727,13 @@ textarea {
   }
 
   .pieces:has(.piece:nth-child(4)) .name {
-    font-size: 14px;
-    letter-spacing: -0.01em;
+    font: 700 17px/1.1 var(--tall);
   }
 
   .pieces:has(.piece:nth-child(4)) .price {
     font-size: 13px;
     top: 4px;
     left: 5px;
-  }
-
-  .pieces:has(.piece:nth-child(4)) .shot {
-    inset: 10px 0 17px 0;
   }
 
   .tool {

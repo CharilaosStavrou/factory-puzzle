@@ -5,6 +5,8 @@ import { actions, levelOf, STRESS_FLOOR, useGame } from './game'
 
 /** Seconds to enjoy the last box before the result appears. */
 const CHEER = 1.5
+/** The factory behind the start screen keeps its own steady pace. */
+const STROLL = 2
 /** The longest a player has to watch a line that cannot make it, in real seconds. */
 export const PATIENCE = 6
 
@@ -35,7 +37,8 @@ class Runner {
     const s = useGame.getState()
     const level = levelOf(s)
     this.sim = createSim(level, s.pieces)
-    this.known = forecast(level, s.pieces)
+    // The factory behind the start screen has no end to look ahead to.
+    this.known = level.endless ? null : forecast(level, s.pieces)
     this.watched = this.owed = this.alpha = 0
     this.hot = []
   }
@@ -49,19 +52,20 @@ class Runner {
   advance(dt: number) {
     const { mode, speed, report } = useGame.getState()
     const { sim, known } = this
-    if (!sim || !known) return
+    if (!sim || (!known && !sim.level.endless)) return
     // A failed line keeps moving behind the verdict, so the player can still see where it jams.
     if (mode !== 'run' && !(mode === 'result' && report?.status !== 'met')) return
     if (sim.status === 'running') {
       // After a long pause, such as a hidden tab, carry on instead of racing to catch up.
       const real = Math.min(dt, 0.25)
       this.watched += real
-      this.owed += real * speed * TICKS
+      this.owed += real * (sim.level.endless ? STROLL : speed) * TICKS
       const events: SimEvent[] = []
       for (; this.owed >= 1 && sim.status === 'running'; this.owed--) events.push(...step(sim))
       this.alpha = sim.status === 'running' ? this.owed : 0
       this.after(sim, events)
-    } else if (known.report.status === 'met') this.rest -= dt
+    } else if (known?.report.status === 'met') this.rest -= dt
+    if (!known) return
     // The performance test only needs a busy floor. Its order can never be met.
     if (mode !== 'run' || useGame.getState().levelIndex === STRESS_FLOOR) return
     // Nobody waits for the end of a minute that is already lost.
@@ -83,8 +87,10 @@ class Runner {
 
   private after(sim: Sim, events: SimEvent[]) {
     // A finished order has nothing left to warn about.
-    this.hot = sim.status === 'met' ? [] : slowest(sim)
+    this.hot = sim.status === 'met' || sim.level.endless ? [] : slowest(sim)
     if (sim.status === 'met') this.rest = CHEER
+    // Nobody counts what the start screen makes.
+    if (sim.level.endless) return
     const { live, mode } = useGame.getState()
     if (mode !== 'run') return
     const seconds = sim.clockStart === null ? null : Math.floor((sim.tick - sim.clockStart) / TICKS)
@@ -102,3 +108,6 @@ useGame.subscribe((s, prev) => {
   else if (s.mode === 'build' && prev.mode !== 'build') runner.clear()
   else if (levelOf(s) !== levelOf(prev)) runner.clear()
 })
+
+// The game opens on the start screen, where the factory is already running.
+if (useGame.getState().mode === 'run') runner.start()

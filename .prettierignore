@@ -1,0 +1,5 @@
+# Data, not code. The game and its tests depend on these exact files.
+src/daily/year.json
+src/store/saves
+tools/year-solutions.json
+dist

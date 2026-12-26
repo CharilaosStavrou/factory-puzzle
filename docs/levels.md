@@ -58,6 +58,14 @@ The first versions of these levels could be solved by trying spots at random.
 - Level 12: the second layout no longer takes the same bypass by a longer road. It brings an old press in the far corner back to work, which is cheaper in money and costs more floor.
 - Level 13: the cracked boxes no longer come exactly every third time. A source feeds its sides in turn, so three belts used to sort them without a scanner. The search found it.
 
+## Decisions added in Phase 4
+
+Levels 1 to 5 were gone through as a stranger who reads nothing. These were the three worst places to get stuck.
+
+- Level 2: a second painter behind the first one looks like the right idea and changes nothing. The game used to say that both were busy all the time. That was true and misleading, because the second one only painted blue boxes again. Now it says so. This counts for presses too, in every level.
+- Level 2: nobody can guess that the source hands out parts on every side. After a failed run its free sides light up until one of them is used.
+- All levels: with a complete line on the floor, the display still asked to connect the source to the dock. Now it says what to do next.
+
 ## Rejected
 
 - "Put a buffer behind the machine when the dock pauses." Too close to level 6. Level 9 teaches the position of the machine instead, and the buffer is only its more expensive answer.

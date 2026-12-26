@@ -135,9 +135,9 @@ export function blueprintTexture() {
   g.strokeRect(50, H - 150, 210, 96)
   g.strokeRect(50, H - 118, 210, 0.01)
   g.strokeRect(150, H - 118, 0.01, 64)
-  g.font = '600 20px "Sofia Sans Semi Condensed Variable", sans-serif'
+  g.font = '600 20px Body, "Sofia Sans Semi Condensed Variable", sans-serif'
   g.fillText('Line layout', 62, H - 127)
-  g.font = '400 15px "Sofia Sans Semi Condensed Variable", sans-serif'
+  g.font = '400 15px Body, "Sofia Sans Semi Condensed Variable", sans-serif'
   g.fillText('Scale 1:48', 62, H - 92)
   g.fillText('Sheet 3', 162, H - 92)
   return finish(el)
@@ -166,7 +166,7 @@ export function cuttingMatTexture() {
   line(32, H - 32, 32 + (H - 64), 32, 0.5, 2)
   line(W - 32, H - 32, W - 32 - (H - 64) / 1.732, 32, 0.5, 2)
   g.fillStyle = 'rgba(222,232,180,.85)'
-  g.font = '600 17px "Sofia Sans Semi Condensed Variable", sans-serif'
+  g.font = '600 17px Body, "Sofia Sans Semi Condensed Variable", sans-serif'
   g.textAlign = 'center'
   for (let i = 0; i <= 15; i++) g.fillText(String(i), 32 + i * 64, 24)
   for (let i = 1; i <= 10; i++) g.fillText(String(i), 17, 38 + i * 64)

@@ -14,8 +14,8 @@ export interface CardFacts {
 
 const W = 1080
 const H = 1920
-const TALL = '"Sofia Sans Extra Condensed Variable", "Arial Narrow", sans-serif'
-const BODY = '"Sofia Sans Semi Condensed Variable", "Arial Narrow", sans-serif'
+const TALL = 'Tall, "Sofia Sans Extra Condensed Variable", "Arial Narrow", sans-serif'
+const BODY = 'Body, "Sofia Sans Semi Condensed Variable", "Arial Narrow", sans-serif'
 const INK = '#22180d'
 const LABEL: Record<Star, string> = { order: 'Order', budget: 'Budget', area: 'Floor' }
 

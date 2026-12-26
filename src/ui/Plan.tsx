@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TICKS } from '../sim/catalog'
 import { PLAN_SPAN, planOf, restsOn, sayRow } from '../sim/plan'
-import { levelOf, useGame } from '../store/game'
+import { levelOfDesign } from '../share/blueprint'
+import { isEditing, levelOf, useGame } from '../store/game'
 import { runner } from '../store/runner'
 import { CupIcon, WrenchIcon } from './icons'
 
 /** The plan of all stops and pauses, on show before the run. During the run a needle moves along it. */
 export function Plan() {
   const level = useGame(levelOf)
-  const rows = useMemo(() => planOf(level), [level])
+  const editing = useGame(isEditing)
+  const building = useGame((s) => (isEditing(s) ? s.pieces : null))
+  const plan = useGame((s) => s.maker?.plan)
+  // The editor knows two sources and two docks. Only those on the floor have a timetable.
+  const rows = useMemo(() => planOf(editing && plan ? levelOfDesign(plan, building!) : level), [level, editing, plan, building])
   const running = useGame((s) => s.mode !== 'build')
   const [page, setPage] = useState(0)
   const needle = useRef<HTMLSpanElement>(null)

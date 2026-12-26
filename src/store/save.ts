@@ -17,8 +17,6 @@ export interface Progress {
   layouts: Record<string, Stored[]>
   /** The level that was open last. */
   last: string | null
-  /** The daily puzzle that was open on top of it, by its level id. */
-  daily: string | null
   /** For levels that were rebuilt: the version these records were made on. */
   revs: Record<string, number>
   muted: boolean
@@ -33,7 +31,6 @@ export const EMPTY: Progress = {
   best: {},
   layouts: {},
   last: null,
-  daily: null,
   revs: {},
   muted: false,
   speed: null,
@@ -71,14 +68,15 @@ export function decode(text: string | null): Progress {
     return EMPTY
   }
   if (!isObject(raw)) return EMPTY
-  const { v, stars, best, layouts, last, daily, revs, muted, speed, quality, ...rest } = raw
+  const { v, stars, best, layouts, last, revs, muted, speed, quality, ...others } = raw
+  // Phase 3 wrote down which daily puzzle was open. The start screen has made that unnecessary.
+  const { daily: _, ...rest } = others
   unknown = isNumber(v) && v > VERSION ? { ...rest, v } : rest
   return {
     stars: entries(stars, (x) => (isObject(x) ? (Object.fromEntries(STARS.map((k) => [k, x[k] === true])) as Stars) : null)),
     best: entries(best, (x) => (isObject(x) && isNumber(x.cost) && isNumber(x.area) ? { cost: x.cost, area: x.area } : null)),
     layouts: entries(layouts, (x) => (Array.isArray(x) ? (x.filter(isStored) as Stored[]) : null)),
     last: typeof last === 'string' ? last : null,
-    daily: typeof daily === 'string' ? daily : null,
     revs: entries(revs, (x) => (isNumber(x) ? x : null)),
     muted: muted === true,
     speed: isNumber(speed) ? speed : null,

@@ -1,64 +1,69 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { Stage } from './scene/Stage'
 import { toScreen } from './scene/space'
-import { openAtStart, useGame } from './store/game'
+import { DAILY, HOME, isEditing, levelOf, MAKER, SHARED, useGame } from './store/game'
 import { Tray } from './ui/Tray'
 import { Ticket, TopBar } from './ui/Hud'
 import { Plan } from './ui/Plan'
 import { Panels } from './ui/Panels'
 import { Hints } from './ui/Hints'
 import { LevelMap } from './ui/LevelMap'
+import { MakerPanels, MakerTray } from './ui/Maker'
+import { Publish, TroublePanel } from './ui/Publish'
 import { Result } from './ui/Result'
 import { useInsets } from './ui/insets'
 import { useKeys } from './ui/useKeys'
-import { dayOf, idOf } from './daily/day'
-import { openToday } from './daily/today'
 import { Share } from './ui/Daily'
+import { connectHome } from './home/home'
+import { maker } from './store/maker'
 
-/** The map says what went wrong when a puzzle does not load. */
-const openMap = () => useGame.setState({ panel: 'map' })
+/** What the browser tab says. */
+function useTitle() {
+  const title = useGame((s) => {
+    const { name } = levelOf(s)
+    if (s.levelIndex === HOME) return ''
+    if (s.levelIndex === DAILY) return `Daily puzzle, ${name}`
+    if (s.levelIndex === MAKER) return 'Level editor'
+    return s.levelIndex === SHARED ? name : `${s.levelIndex + 1} ${name}`
+  })
+  useEffect(() => {
+    document.title = title ? `${title} – Factory Puzzle` : 'Factory Puzzle'
+  }, [title])
+}
 
 export function App() {
   useKeys()
   useInsets()
-  const mapOpen = useGame((s) => s.panel === 'map')
-  const sharing = useGame((s) => s.panel === 'share')
-  const splash = useRef(document.getElementById('splash'))
+  useTitle()
+  const panel = useGame((s) => s.panel)
+  const home = useGame((s) => s.levelIndex === HOME)
+  const editing = useGame(isEditing)
   useEffect(() => {
-    // The splash leaves once the first real frames are on screen.
-    const watch = new MutationObserver(() => splash.current?.classList.add('gone'))
-    watch.observe(document.documentElement, { attributeFilter: ['data-ready'] })
-    // Lets the browser tests find a tile on the screen. It only reads, it changes nothing.
-    Object.assign(window, { __factory: { toScreen, state: () => useGame.getState() } })
-    // A shared link leads to the daily puzzle, and so does coming back to one that is not over yet.
-    const visit = () => location.hash === '#daily'
-    const follow = () => {
-      if (visit()) openToday().then(() => history.replaceState(null, '', location.pathname + location.search), openMap)
-    }
-    if (!visit() && openAtStart === idOf(dayOf())) openToday().catch(() => {})
-    follow()
-    addEventListener('hashchange', follow)
-    return () => {
-      watch.disconnect()
-      removeEventListener('hashchange', follow)
-    }
+    connectHome()
+    // Lets the browser tests find a tile on the screen, and set up a floor in the editor.
+    Object.assign(window, { __factory: { toScreen, state: () => useGame.getState(), maker } })
   }, [])
   return (
     <>
       <Stage />
-      <div className="hud">
-        <TopBar />
-        <Ticket />
-        <Plan />
-        <div className="foot" data-edge="foot">
-          <Tray />
-          <Hints />
-          <Result />
+      {!home && (
+        <div className="hud">
+          <TopBar />
+          {!editing && <Ticket />}
+          <Plan />
+          <div className="foot" data-edge="foot">
+            {editing ? <MakerTray /> : <Tray />}
+            <Hints />
+            <Result />
+          </div>
         </div>
-      </div>
+      )}
       <Panels />
-      {mapOpen && <LevelMap />}
-      {sharing && <Share />}
+      <MakerPanels />
+      {panel === 'map' && <LevelMap />}
+      {panel === 'share' && <Share />}
+      {panel === 'publish' && <Publish />}
+      {panel === 'trouble' && <TroublePanel />}
     </>
   )
 }

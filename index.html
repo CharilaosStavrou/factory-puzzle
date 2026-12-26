@@ -1,30 +1,229 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-screen="home">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0d0805" />
-    <meta name="description" content="Build a small production line, press Play and see if it meets the order." />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <title>Factory Puzzle</title>
+    <meta
+      name="description"
+      content="Build a small production line, press Play and see if it meets the order. 20 levels, a daily puzzle and a level editor. Free, in your browser."
+    />
+    <meta name="theme-color" content="#0d0805" />
+    <link rel="canonical" href="https://factory-puzzle.vercel.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Factory Puzzle" />
+    <meta property="og:title" content="Factory Puzzle" />
+    <meta property="og:description" content="Build a small production line, press Play and see if it meets the order." />
+    <meta property="og:url" content="https://factory-puzzle.vercel.app/" />
+    <meta property="og:image" content="https://factory-puzzle.vercel.app/preview.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="A small toy factory on a workbench: belts, red presses, a green painter and a robot arm, with the title Factory Puzzle."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/touch-icon.png" />
+    <link rel="preload" href="/src/fonts/tall.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/src/fonts/body.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low" />
     <style>
+      /* Only what the start screen needs. It has to stand before anything else has arrived. */
+      @font-face {
+        font-family: Tall;
+        src: url('/src/fonts/tall.woff2') format('woff2');
+        font-weight: 400 900;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: Body;
+        src: url('/src/fonts/body.woff2') format('woff2');
+        font-weight: 400 900;
+        font-display: swap;
+      }
       html {
         background: #0d0805;
       }
+      body {
+        margin: 0;
+      }
+      #home,
       #splash {
+        display: none;
         position: fixed;
         inset: 0;
-        z-index: 9;
-        display: grid;
-        place-items: center;
-        background: #0d0805;
-        transition:
-          opacity 0.5s 0.1s,
-          visibility 0s 0.6s;
+        color: #f3ead8;
+        font-family: Tall, 'Arial Narrow', sans-serif;
+        -webkit-tap-highlight-color: transparent;
       }
-      #splash.gone {
+      [data-screen='home'] #home {
+        display: grid;
+        z-index: 8;
+        grid-template-rows: auto 1fr auto;
+        justify-items: center;
+        padding: calc(26px + env(safe-area-inset-top, 0px)) 18px calc(20px + env(safe-area-inset-bottom, 0px));
+        pointer-events: none;
+        background: linear-gradient(#0d0805d9, #0d080500 27%, #0d080500 60%, #0d0805e6);
+      }
+      .poster {
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+      }
+      .poster img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transition: opacity 0.9s;
+      }
+      [data-ready] .poster img {
         opacity: 0;
-        visibility: hidden;
+      }
+      #home header {
+        text-align: center;
+        text-shadow: 0 2px 16px #000c;
+      }
+      #home h1 {
+        margin: 0;
+        font-weight: 850;
+        font-size: clamp(58px, 17.5vw, 104px);
+        line-height: 0.86;
+        letter-spacing: -0.012em;
+      }
+      #home header p {
+        margin: 12px 0 0;
+        font-weight: 560;
+        font-size: 22px;
+        line-height: 1.15;
+      }
+      #home nav {
+        grid-row: 3;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        width: 100%;
+        max-width: 460px;
+        pointer-events: auto;
+      }
+      #home button {
+        position: relative;
+        display: grid;
+        justify-items: center;
+        align-content: center;
+        min-height: 78px;
+        padding: 8px 12px 6px;
+        border: 0;
+        border-radius: 14px;
+        font:
+          800 31px/1 Tall,
+          'Arial Narrow',
+          sans-serif;
+        color: #22180d;
+        background: linear-gradient(100deg, #f1e2bd, #dcc68f);
+        box-shadow:
+          inset 0 1px 0 #fff9,
+          0 4px 0 #8a713c,
+          0 12px 26px #000a;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      #home button small {
+        margin-top: 3px;
+        font-weight: 600;
+        font-size: 18px;
+        line-height: 1.05;
+        color: #5f4d30;
+      }
+      #home .play {
+        grid-column: 1 / -1;
+        min-height: 92px;
+        font-size: 46px;
+        color: #fff;
+        background: linear-gradient(#2bb27a, #147c4d);
+        box-shadow:
+          inset 0 1px 0 #ffffff70,
+          0 5px 0 #0a4a2d,
+          0 14px 30px #000b;
+      }
+      #home .play small {
+        color: #dff5e8;
+        font-size: 20px;
+      }
+      #home button:active,
+      #home button.wait {
+        transform: translateY(3px);
+        box-shadow: 0 1px 0 #0009;
+      }
+      #home button.wait::after {
+        content: '';
+        position: absolute;
+        inset: auto 14px 7px;
+        height: 4px;
+        border-radius: 4px;
+        background: linear-gradient(90deg, #0000, currentColor, #0000) 0 0 / 40% 100% no-repeat;
+        animation: wait 1.1s linear infinite;
+      }
+      @keyframes wait {
+        from {
+          background-position: -70% 0;
+        }
+        to {
+          background-position: 170% 0;
+        }
+      }
+      #home button:focus-visible {
+        outline: 3px solid #f0b323;
+        outline-offset: 3px;
+      }
+      @media (min-width: 760px) and (min-height: 501px) {
+        #home nav {
+          grid-template-columns: 1fr 1.25fr 1fr;
+          align-items: end;
+          max-width: 820px;
+          gap: 16px;
+        }
+        #home .play {
+          grid-column: 2;
+          grid-row: 1;
+          min-height: 104px;
+        }
+      }
+      /* A phone on its side: the choices stand under the right thumb. */
+      @media (max-height: 500px) and (min-width: 560px) {
+        [data-screen='home'] #home {
+          grid-template: 1fr / 1fr 236px;
+          align-items: center;
+          padding-block: 12px;
+          background: linear-gradient(90deg, #0d080566, #0d080500 40%, #0d0805d9);
+        }
+        #home header {
+          grid-area: 1 / 1;
+          align-self: start;
+          justify-self: start;
+          text-align: left;
+        }
+        #home h1 {
+          font-size: 50px;
+        }
+        #home header p {
+          margin-top: 4px;
+          font-size: 18px;
+        }
+        #home nav {
+          grid-area: 1 / 2;
+        }
+      }
+      /* Shown while somebody waits for the game itself. */
+      html:not([data-screen='home'], [data-ready]) #splash {
+        display: grid;
+        z-index: 9;
+        place-content: center;
+        justify-items: center;
+        gap: 14px;
+        background: #0d0805;
+        font-size: 22px;
+        font-weight: 600;
       }
       #splash svg {
         width: 72px;
@@ -44,10 +243,31 @@
           transform: translateY(13px);
         }
       }
+      @media (prefers-reduced-motion: reduce) {
+        #home button.wait::after,
+        #splash .ram {
+          animation-duration: 3s;
+        }
+      }
     </style>
   </head>
   <body>
-    <div id="splash" role="status" aria-label="Loading">
+    <main id="home">
+      <picture class="poster">
+        <source media="(orientation: portrait)" srcset="/src/home/poster-tall.webp" type="image/webp" />
+        <img src="/src/home/poster-wide.webp" alt="" fetchpriority="high" />
+      </picture>
+      <header data-edge="top">
+        <h1>Factory Puzzle</h1>
+        <p>Build a line. Press Play. Meet the order.</p>
+      </header>
+      <nav data-edge="foot" aria-label="Start">
+        <button class="play" data-go="play">Play<small id="go-play">Level 1</small></button>
+        <button data-go="daily">Daily<small id="go-daily">Today’s puzzle</small></button>
+        <button data-go="build">Build<small>Your own level</small></button>
+      </nav>
+    </main>
+    <div id="splash" role="status">
       <svg viewBox="0 0 64 64" aria-hidden="true">
         <path d="M10 8h44v11H10z" fill="#cf3d22" />
         <path d="M13 19h5v32h-5zM46 19h5v32h-5z" fill="#aab2b8" />
@@ -58,7 +278,32 @@
         <path d="M23 45h18v6H23z" fill="#e0874a" />
         <path d="M6 51h52v7H6z" fill="#cf3d22" />
       </svg>
+      Setting up the factory
     </div>
+    <script>
+      // A tap counts from the first moment. If the game is still on its way, it finds the wish when it arrives.
+      ;(function () {
+        var root = document.documentElement
+        if (/^#(daily$|level=)/.test(location.hash)) root.dataset.screen = 'game'
+        document.getElementById('home').addEventListener('click', function (e) {
+          var button = e.target.closest('[data-go]')
+          if (!button) return
+          if (window.__go) return window.__go(button.dataset.go)
+          window.__wish = button.dataset.go
+          document.querySelectorAll('.wait').forEach(function (b) {
+            b.classList.remove('wait')
+          })
+          button.classList.add('wait')
+        })
+        var now = new Date()
+        var day = 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ')[now.getDay()]
+        var month = 'January February March April May June July August September October November December'.split(' ')[now.getMonth()]
+        document.getElementById('go-daily').textContent = day + ', ' + now.getDate() + ' ' + month
+        try {
+          if (/"order":true/.test(localStorage.getItem('factory-puzzle') || '')) document.getElementById('go-play').textContent = 'Continue'
+        } catch (e) {}
+      })()
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

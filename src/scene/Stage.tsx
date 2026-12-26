@@ -1,11 +1,11 @@
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { createRoot, extend, useFrame, useThree, type ReconcilerRoot } from '@react-three/fiber'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { hum, play as sound } from '../audio/sound'
 import { cellsOf } from '../sim/grid'
 import type { SimEvent } from '../sim/sim'
 import type { Piece } from '../sim/types'
-import { levelOf, useGame } from '../store/game'
+import { HOME, levelOf, useGame } from '../store/game'
 import { runner } from '../store/runner'
 import { FactoryView } from './FactoryView'
 import { listenToBoard } from './input'
@@ -15,6 +15,7 @@ import { Bubbles, FloorMarks } from './Overlays'
 import { Particles } from './Particles'
 import { perf } from './perf'
 import { AutoQuality, dprOf, firstQuality, gpuName } from './quality'
+import { paintReflections } from './reflections'
 import { camera, Rig } from './Rig'
 import { Room } from './Room'
 import { worldX, worldZ } from './space'
@@ -22,34 +23,64 @@ import { shootThumbs } from '../ui/thumbs'
 
 const Post = lazy(() => import('./Post'))
 
+/**
+ * The parts of three.js that the scene is made of. `<Canvas>` of React Three Fiber would register all of
+ * the library, and then none of it could be left out of the download.
+ */
+extend({
+  Color: THREE.Color,
+  DirectionalLight: THREE.DirectionalLight,
+  Fog: THREE.Fog,
+  Group: THREE.Group,
+  HemisphereLight: THREE.HemisphereLight,
+  Mesh: THREE.Mesh,
+  MeshBasicMaterial: THREE.MeshBasicMaterial,
+  MeshStandardMaterial: THREE.MeshStandardMaterial,
+  PlaneGeometry: THREE.PlaneGeometry,
+  PointLight: THREE.PointLight,
+  SpotLight: THREE.SpotLight,
+  Sprite: THREE.Sprite,
+  SpriteMaterial: THREE.SpriteMaterial,
+})
+
+// There is one scene, and it lives as long as the page.
+const canvas = document.createElement('canvas')
+let root: ReconcilerRoot<HTMLCanvasElement> | null = null
+
 export function Stage() {
-  const quality = useGame((s) => s.quality)
-  const dpr = useGame((s) => dprOf(s.quality, s.coarse))
-  return (
-    <Canvas
-      className="stage"
-      shadows={{ type: THREE.PCFShadowMap }}
-      dpr={dpr}
-      camera={{ fov: 27, near: 1, far: 120, position: [0, 10, 10] }}
-      gl={{ antialias: true, powerPreference: 'high-performance', stencil: false }}
-      onCreated={({ gl }) => {
-        gl.toneMapping = THREE.NeutralToneMapping
-        gl.toneMappingExposure = 1.05
-        const { qualitySetting } = useGame.getState()
-        if (qualitySetting === 'auto') useGame.setState(firstQuality(gpuName(gl.getContext())))
-      }}
-    >
-      <color attach="background" args={['#0d0805']} />
-      <fog attach="fog" args={['#0d0805', 20, 46]} />
-      <Rig />
-      <Scene />
-      {quality === 'high' && (
-        <Suspense fallback={null}>
-          <Post />
-        </Suspense>
-      )}
-    </Canvas>
-  )
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const holder = box.current!
+    holder.append(canvas)
+    if (!root) {
+      root = createRoot(canvas)
+      const { width, height, top, left } = holder.getBoundingClientRect()
+      const { quality, coarse } = useGame.getState()
+      void root.configure({
+        size: { width, height, top, left },
+        shadows: { type: THREE.PCFShadowMap },
+        dpr: dprOf(quality, coarse),
+        camera: { fov: 27, near: 1, far: 120, position: [0, 10, 10] },
+        gl: { antialias: true, powerPreference: 'high-performance', stencil: false },
+        onCreated: ({ gl, scene }) => {
+          gl.toneMapping = THREE.NeutralToneMapping
+          gl.toneMappingExposure = 1.05
+          scene.environment = paintReflections(gl)
+          scene.environmentIntensity = 0.85
+          const { qualitySetting } = useGame.getState()
+          if (qualitySetting === 'auto') useGame.setState(firstQuality(gpuName(gl.getContext())))
+        },
+      })
+    }
+    const store = root.render(<Scene />)
+    const watch = new ResizeObserver(() => {
+      const { width, height, top, left } = holder.getBoundingClientRect()
+      store.getState().setSize(width, height, top, left)
+    })
+    watch.observe(holder)
+    return () => watch.disconnect()
+  }, [])
+  return <div className="stage" ref={box} />
 }
 
 function Scene() {
@@ -57,6 +88,9 @@ function Scene() {
   const size = useThree((s) => s.size)
   const portrait = size.width < size.height * 0.92
   const quality = useGame((s) => s.quality)
+  const dpr = useGame((s) => dprOf(s.quality, s.coarse))
+  const setDpr = useThree((s) => s.setDpr)
+  useLayoutEffect(() => setDpr(dpr), [dpr, setDpr])
   const [factory, marks, bubbles, particles, auto] = useMemo(
     () => [new FactoryView(), new FloorMarks(), new Bubbles(), new Particles(), new AutoQuality()] as const,
     [],
@@ -86,21 +120,30 @@ function Scene() {
     particles.update(dt, state.camera)
     auto.frame(frame)
     perf.frame(frame, state.gl)
-    // The third frame is the first one that has the reflections in place.
-    if (!ready && ++frames.current >= 3) {
-      shootThumbs(state.gl, state.scene.environment)
-      setReady(true)
-    }
+    // By the second frame everything has been drawn once. The pictures for the tray follow a moment later.
+    if (frames.current > 4) return
+    frames.current++
+    if (frames.current === 2) setReady(true)
+    if (frames.current === 4) shootThumbs(state.gl, state.scene.environment)
   })
 
   return (
     <>
+      <color attach="background" args={['#0d0805']} />
+      <fog attach="fog" args={['#0d0805', 20, 46]} />
+      <Rig />
       <Room portrait={portrait} />
       <primitive object={factory.group} />
       <primitive object={marks.mesh} />
       <primitive object={marks.hand} />
       <primitive object={bubbles.group} />
       <primitive object={particles.group} />
+      {/* The effects are a large file. They wait until the game itself can be played. */}
+      {ready && quality === 'high' && (
+        <Suspense fallback={null}>
+          <Post />
+        </Suspense>
+      )}
     </>
   )
 }
@@ -127,7 +170,8 @@ function connectEffects(fx: Particles) {
   }
 
   const offStore = useGame.subscribe((s, prev) => {
-    if (s.mode !== prev.mode) hum(s.mode === 'run')
+    // The factory behind the start screen is quiet.
+    if (s.mode !== prev.mode || s.levelIndex !== prev.levelIndex) hum(s.mode === 'run' && s.levelIndex !== HOME)
     if (s.mode === 'result' && prev.mode !== 'result' && s.report && s.report.status !== 'met') sound.lose()
     const c = s.cue
     if (!c || c === prev.cue) return

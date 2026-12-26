@@ -27,14 +27,16 @@ export function makeReport(sim: Sim, placed: Piece[]): Report {
   const cost = costOf(placed)
   const area = areaOf(placed)
   const told = explain(sim)
-  const busyAll = told.focus.length > 0 && told.focus.every((id) => loadOf(sim.stations.find((s) => s.piece.id === id)!) >= 0.9)
+  const { sentence, focus } = told
+  const busyAll = !told.idle && focus.length > 0 && focus.every((id) => loadOf(sim.stations.find((s) => s.piece.id === id)!) >= 0.9)
   return {
     status: sim.status as Report['status'],
     delivered: [...sim.delivered],
     cost,
     area,
     stars: { order: met, budget: met && cost <= level.budget, area: met && area <= level.area },
-    ...told,
+    sentence,
+    focus,
     icon: sim.rejected.length ? 'wrong' : busyAll ? 'slow' : 'stop',
     why: met && level.why && sim.waited.count > 0 ? { text: level.why.text.replace('{n}', String(sim.waited.count)), ...sim.waited } : null,
   }
@@ -83,7 +85,7 @@ export function describe(p: PartKind, many = true) {
 
 const idsOf = (list: Station[]) => list.map((s) => s.piece.id)
 
-export function explain(sim: Sim): { sentence: string; focus: number[] } {
+export function explain(sim: Sim): { sentence: string; focus: number[]; idle?: true } {
   if (sim.status === 'spoiled') {
     const bad = sim.rejected.find((r) => r.part.cracked)!
     return {
@@ -96,6 +98,17 @@ export function explain(sim: Sim): { sentence: string; focus: number[] } {
 
   const stuck = sim.status === 'short' && deadEnd(sim)
   if (stuck && feedsFromMachine(sim, stuck)) return explainDeadEnd(sim, stuck)
+
+  // A twin behind its brother looks busy, but it only does finished work again.
+  const twin = sim.status !== 'met' && sim.stations.find((s) => s.repeats > 2 && s.changed === 0)
+  if (twin && sim.stations.some((s) => s.piece.type === twin.piece.type && s.changed > 0)) {
+    const { type } = twin.piece
+    return {
+      sentence: `The second ${CATALOG[type].name} got parts that were ${type === 'painter' ? 'blue' : 'pressed'} already. Put it beside the first one, not behind it.`,
+      focus: [twin.piece.id],
+      idle: true,
+    }
+  }
 
   const machines = groupMachines(sim)
   if (machines.length === 0) return { sentence: 'The source set the pace of the whole line.', focus: [] }

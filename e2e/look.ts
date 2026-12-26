@@ -28,8 +28,10 @@ export const covered = (page: Page, cols: number, rows: number) =>
 /** Lists buttons and tickets that reach over the edge of the window. */
 export const cutOff = (page: Page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll('.hud button, .ticket .limits')]
+    [...document.querySelectorAll('.hud button, .ticket .limits, .parts')]
       .filter((el) => {
+        // The shelf of the editor scrolls sideways. There a card may be out of sight.
+        if (el.closest('.parts')) return false
         const r = el.getBoundingClientRect()
         return r.width > 0 && (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight)
       })

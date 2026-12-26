@@ -37,6 +37,10 @@ export interface Station {
   lastGiver: number
   /** Parts finished here, which decides when a worn press misses. */
   made: number
+  /** Parts that were finished before they came: a box under a press, a blue part in a painter. */
+  repeats: number
+  /** Parts it really changed. */
+  changed: number
   /** Steps since the station became empty, and how long it had been empty when the part came. An arm uses the time to swing back. */
   empty: number
   rested: number
@@ -134,6 +138,8 @@ export function createSim(level: Level, placed: Piece[]): Sim {
       givers: [],
       lastGiver: -1,
       made: 0,
+      repeats: 0,
+      changed: 0,
       empty: 0,
       rested: 0,
       busy: 0,
@@ -225,7 +231,7 @@ export function step(sim: Sim): SimEvent[] {
     sim.lastChange = sim.tick
   }
   if (sim.level.why) watchQueue(sim)
-  if (sim.status === 'running') {
+  if (sim.status === 'running' && !sim.level.endless) {
     if (docks.every((d, i) => sim.delivered[i] >= d.perMinute)) sim.status = 'met'
     else if (sim.clockStart !== null && sim.tick - sim.clockStart >= MINUTE) sim.status = 'short'
     else if (sim.clockStart === null && sim.tick >= NO_ARRIVAL_AFTER) sim.status = 'stuck'
@@ -282,6 +288,7 @@ function advance(sim: Sim, s: Station, i: number, events: SimEvent[]) {
   const at = (share: number) => s.t === Math.round(s.cycle * share)
   if (type === 'press' && at(PRESS_HIT)) {
     const flat = part.shape === 'sheet'
+    s[flat ? 'changed' : 'repeats']++
     const worn = sim.level.wornPress
     if (flat) s.made++
     if (flat && worn && s.made % worn === 0) events.push({ type: 'miss', station: i })
@@ -290,6 +297,7 @@ function advance(sim: Sim, s: Station, i: number, events: SimEvent[]) {
       events.push({ type: 'hit', station: i })
     }
   } else if (type === 'painter' && at(PAINT_AT)) {
+    s[part.paint === 'blue' && part.lid !== 'none' ? 'repeats' : 'changed']++
     part.paint = 'blue'
     if (part.lid) part.lid = 'blue'
     events.push({ type: 'paint', station: i })

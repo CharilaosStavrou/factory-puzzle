@@ -4,6 +4,7 @@ import { placedOn } from '../src/levels/map'
 import { ahead, opposite, pieceAt } from '../src/sim/grid'
 import type { Level, Piece } from '../src/sim/types'
 import type { GameState } from '../src/store/game'
+import type { maker } from '../src/store/maker'
 
 export type Tile = [x: number, z: number]
 interface Point {
@@ -13,7 +14,7 @@ interface Point {
 
 declare global {
   interface Window {
-    __factory: { toScreen(x: number, y: number, z: number): Point | null; state(): GameState }
+    __factory: { toScreen(x: number, y: number, z: number): Point | null; state(): GameState; maker: typeof maker }
   }
 }
 
@@ -42,6 +43,19 @@ export class Player {
     await this.page.goto('/')
     await this.ready()
     if (this.touch) this.cdp = await this.page.context().newCDPSession(this.page)
+  }
+
+  /** From the start screen to the level that comes next. */
+  async start() {
+    await this.press(/^Play/)
+    await this.settle()
+  }
+
+  /** Closes the game and opens it again. */
+  async reload() {
+    await this.page.reload()
+    await this.ready()
+    await this.start()
   }
 
   async ready() {
@@ -124,7 +138,9 @@ export class Player {
 
   /** Drags a piece out of the tray. On touch it floats above the finger, so aim lower. */
   async dragFromTray(name: RegExp, tile: Tile) {
-    const box = (await this.page.getByRole('button', { name }).boundingBox())!
+    const card = this.page.getByRole('button', { name })
+    await card.scrollIntoViewIfNeeded()
+    const box = (await card.boundingBox())!
     const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
     const to = await this.at(tile)
     if (this.touch) to.y += 64
@@ -194,16 +210,19 @@ export class Player {
 }
 
 /** Any error in the console fails the test. `save` is what the browser remembers from earlier visits. */
-export const test = base.extend<{ player: Player; save: string | undefined; allowed: RegExp | undefined }>({
+export const test = base.extend<{ player: Player; save: string | undefined; allowed: RegExp | undefined; stayHome: boolean }>({
   save: [undefined, { option: true }],
   /** Errors that a test causes on purpose. */
   allowed: [undefined, { option: true }],
-  player: async ({ page, hasTouch, save, allowed }, use) => {
+  /** Leaves the start screen open instead of pressing Play. */
+  stayHome: [false, { option: true }],
+  player: async ({ page, hasTouch, save, allowed, stayHome }, use) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('console', (m) => m.type() === 'error' && !allowed?.test(m.text()) && errors.push(m.text()))
     const player = new Player(page, !!hasTouch)
     await player.open(save)
+    if (!stayHome) await player.start()
     await use(player)
     expect(errors).toEqual([])
   },

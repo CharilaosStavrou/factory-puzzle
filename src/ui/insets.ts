@@ -33,5 +33,5 @@ export function useInsets() {
       watch.disconnect()
       removeEventListener('resize', measure)
     }
-  }, [mode, hintsOpen, level])
+  }, [mode, hintsOpen, level.id])
 }

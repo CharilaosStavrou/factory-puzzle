@@ -137,7 +137,7 @@ test.describe('with three days behind', () => {
   })
 })
 
-test('a reload comes back to the open daily puzzle, and the next day to the course', async ({ player }) => {
+test('an unfinished daily puzzle is still there after a reload, until the next day', async ({ player }) => {
   const { page } = player
   await clock(page, '2027-03-10T12:00:00Z')
   await openDaily(player)
@@ -147,13 +147,15 @@ test('a reload comes back to the open daily puzzle, and the next day to the cour
   expect(line).toHaveLength(1)
   await page.reload()
   await player.ready()
+  await player.press(/^Daily/)
   await expect.poll(async () => (await player.state()).daily?.level.id).toBe('daily-2027-03-10')
   expect(await player.line()).toEqual(line)
   await clock(page, '2027-03-11T12:00:00Z')
   await page.reload()
   await player.ready()
-  expect((await player.state()).daily).toBeNull()
-  expect((await player.state()).levelIndex).toBe(0)
+  await player.press(/^Daily/)
+  await expect.poll(async () => (await player.state()).daily?.level.id).toBe('daily-2027-03-11')
+  expect(await player.line()).toEqual([])
 })
 
 test.describe('from the last level', () => {
@@ -178,16 +180,35 @@ test('a shared link opens the daily puzzle', async ({ player }) => {
 })
 
 test.describe('without a connection', () => {
-  test.use({ allowed: /ERR_FAILED/ })
-  test('says so when the puzzle cannot be loaded, and tries again', async ({ player }) => {
+  test.use({ allowed: /ERR_FAILED/, stayHome: true })
+  // The list comes along quietly a moment after the start, so it has to be cut off before that.
+  const cutOffList = async (player: Player) => {
+    await player.page.route(/year.*\.json/, (route) => route.abort())
+    await player.page.reload()
+    await player.ready()
+  }
+
+  test('the map says so when the puzzle cannot be loaded, and tries again', async ({ player }) => {
     const { page } = player
-    await page.route(/year.*\.json/, (route) => route.abort())
+    await cutOffList(player)
+    await player.start()
     await player.press(/^Level map/)
     await player.press(/^Play the daily puzzle/)
     await expect(page.getByText('It did not load.')).toBeVisible()
     await expect(page.getByRole('button', { name: /^Play the daily puzzle/ })).toHaveText(/Try again/)
     await page.unroute(/year.*\.json/)
     await player.press(/^Play the daily puzzle/)
+    await expect.poll(async () => !!(await player.state()).daily).toBe(true)
+  })
+
+  test('the start screen says so too, and Daily works as soon as the connection is back', async ({ player }) => {
+    const { page } = player
+    await cutOffList(player)
+    await player.press(/^Daily/)
+    await expect(page.getByRole('dialog', { name: 'Today’s puzzle did not load' })).toContainText('Check your connection')
+    await player.press(/^To the start$/)
+    await page.unroute(/year.*\.json/)
+    await player.press(/^Daily/)
     await expect.poll(async () => !!(await player.state()).daily).toBe(true)
   })
 })
@@ -208,8 +229,7 @@ test.describe('sharing', () => {
     const { page } = player
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await page.addInitScript(() => Object.defineProperty(navigator, 'canShare', { value: undefined }))
-    await page.reload()
-    await player.ready()
+    await player.reload()
     await finish(player)
     const [download] = await Promise.all([page.waitForEvent('download'), player.press('Save picture')])
     expect(download.suggestedFilename()).toBe(`factory-puzzle-${day}.png`)
@@ -232,8 +252,7 @@ test.describe('sharing', () => {
         value: async (d: { files: File[]; text: string }) => void shared.push([d.text, d.files[0].type, d.files[0].size > 100_000]),
       })
     })
-    await page.reload()
-    await player.ready()
+    await player.reload()
     await finish(player)
     const share = sheet(page).getByRole('button', { name: 'Share', exact: true })
     await (player.touch ? share.tap() : share.click())
@@ -249,8 +268,7 @@ test.describe('sharing', () => {
     await page.addInitScript(() =>
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('blocked')) } }),
     )
-    await page.reload()
-    await player.ready()
+    await player.reload()
     await finish(player)
     await player.press('Copy text and link')
     await expect(page.getByRole('textbox')).toHaveValue(text)

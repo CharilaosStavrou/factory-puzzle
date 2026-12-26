@@ -3,7 +3,8 @@ import { wakeSound } from '../audio/sound'
 import { cellsOf, inside, isFixed, pieceAt, same } from '../sim/grid'
 import { leadsOut } from '../sim/draw'
 import type { Cell, Dir, Piece, PieceType } from '../sim/types'
-import { actions, levelOf, useGame } from '../store/game'
+import { actions, isEditing, levelOf, useGame } from '../store/game'
+import { maker } from '../store/maker'
 import { camera } from './Rig'
 import { cellAt, groundAt, hitBlock, view } from './space'
 
@@ -15,6 +16,8 @@ type Gesture =
   | { kind: 'aim' }
   | { kind: 'move'; dx: number; dz: number }
   | { kind: 'erase' }
+  /** Painting aisle in the editor, or wiping it off. */
+  | { kind: 'aisle'; on: boolean }
   | { kind: 'pan'; x: number; y: number; moved: boolean }
   | { kind: 'pinch'; dist: number; x: number; y: number }
 
@@ -68,6 +71,7 @@ export function listenToBoard(canvas: HTMLCanvasElement) {
   }
 
   const onDown = (e: PointerEvent) => {
+    if (levelOf(useGame.getState()).endless) return
     wakeSound()
     canvas.setPointerCapture(e.pointerId)
     down.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -91,6 +95,13 @@ export function listenToBoard(canvas: HTMLCanvasElement) {
       const p = pieceUnder(e.clientX, e.clientY)
       if (p && !isFixed(p)) actions.remove(p.id)
       g = p || onBoard(cell) ? { kind: 'erase' } : start
+    } else if (tool === 'aisle') {
+      if (!onBoard(cell)) g = start
+      else {
+        const on = !levelOf(useGame.getState()).aisles.some((a) => same(a, cell))
+        maker.aisle(cell, on, true)
+        g = { kind: 'aisle', on }
+      }
     } else if (tool === 'belt' && onBoard(cell)) {
       const { pieces } = useGame.getState()
       actions.cancelGhost()
@@ -147,7 +158,7 @@ export function listenToBoard(canvas: HTMLCanvasElement) {
       const { pieces, selected, tapped } = useGame.getState()
       const all = [...levelOf(useGame.getState()).fixed, ...pieces]
       const heading = headingOf(g.x, g.y, e.clientX, e.clientY)
-      if (!(tapped && selected === piece.id) && leadsOut(piece, heading, all)) {
+      if (!isEditing(useGame.getState()) && !(tapped && selected === piece.id) && leadsOut(piece, heading, all)) {
         actions.startBelt(cellsOf(piece).at(-1)!)
         g = { kind: 'belt' }
       } else if (isFixed(piece)) {
@@ -163,6 +174,7 @@ export function listenToBoard(canvas: HTMLCanvasElement) {
     if (g.kind === 'belt' && cell) actions.extendBelt(cell)
     else if (g.kind === 'aim') actions.aim(cell)
     else if (g.kind === 'move' && cell) actions.moveGhost({ x: cell.x + g.dx, z: cell.z + g.dz })
+    else if (g.kind === 'aisle' && onBoard(cell)) maker.aisle(cell, g.on, false)
     else if (g.kind === 'erase') {
       const p = pieceUnder(e.clientX, e.clientY)
       if (p && !isFixed(p)) actions.remove(p.id)
@@ -186,7 +198,7 @@ export function listenToBoard(canvas: HTMLCanvasElement) {
     } else if (was.kind === 'aim' || was.kind === 'move') actions.drop()
     else if (was.kind === 'touching') {
       const { piece } = was
-      if (piece.type === 'source') actions.chooseTool('belt')
+      if (piece.type === 'source' && !isEditing(useGame.getState())) actions.chooseTool('belt')
       else if (!isFixed(piece)) actions.select(useGame.getState().selected === piece.id ? null : piece.id)
     } else if (was.kind === 'pan' && !was.moved) actions.select(null)
     if (e.pointerType !== 'mouse') actions.aim(null)

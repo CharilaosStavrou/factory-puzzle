@@ -6,7 +6,7 @@ import { STARS } from '../sim/types'
 import { actions, isOpen, NO_STARS, useGame } from '../store/game'
 import { newPieceOf } from '../store/guide'
 import { DailyCard } from './Daily'
-import { CrossIcon, LockIcon, StarFull, StarIcon } from './icons'
+import { CrossIcon, HomeIcon, LockIcon, StarFull, StarIcon } from './icons'
 import { useThumbs } from './thumbs'
 
 const close = () => useGame.setState({ panel: null })
@@ -37,6 +37,9 @@ export function LevelMap() {
       }}
     >
       <header>
+        <button className="round" aria-label="To the start screen" onClick={actions.goHome}>
+          <HomeIcon />
+        </button>
         <h2>Factory Puzzle</h2>
         <p className="total">
           <StarFull /> {total} of {LEVELS.length * 3}

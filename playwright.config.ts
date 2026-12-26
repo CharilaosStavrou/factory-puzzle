@@ -19,7 +19,7 @@ export default defineConfig({
     {
       name: 'phone-sideways',
       use: { ...devices['iPhone 13 landscape'], defaultBrowserType: 'chromium', deviceScaleFactor: 1 },
-      grep: /panels never|level 1 |hints come|lost run|longest verdict/,
+      grep: /start screen|panels never|level 1 |hints come|lost run|longest verdict/,
     },
   ],
   webServer: { command: 'npm run build && npm run preview', url: 'http://localhost:4173', reuseExistingServer: true, timeout: 120_000 },

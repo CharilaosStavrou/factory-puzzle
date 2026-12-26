@@ -141,7 +141,7 @@ export class FloorMarks {
 
     const hint = s.ghost || s.draft ? null : nextHint(s)
     this.hand.visible = false
-    if (hint?.kind === 'cells') for (const c of hint.cells) this.put(c, HINT, 0.45 + 0.5 * pulse, 0.36)
+    if (hint?.kind === 'cells' || hint?.kind === 'sides') for (const c of hint.cells) this.put(c, HINT, 0.45 + 0.5 * pulse, 0.36)
     if (hint?.kind === 'path' && hint.cells.length > 1) {
       // A hand runs along the stroke the player should draw, lighting the tiles it passes.
       const reach = (this.time * 0.55) % 1.35

@@ -1,12 +1,14 @@
 import { create } from 'zustand'
-import { LEVELS, STRESS, STRESS_PIECES } from '../levels/levels'
+import { LEVELS, SHOWROOM, STRESS, STRESS_PIECES } from '../levels/levels'
+import { levelOfDesign, type Blueprint } from '../share/blueprint'
 import { extendPath, layBelts } from '../sim/draw'
 import { ahead, cellsOf, isFixed, opposite, pieceAt, placeProblem, suggestRot, turn } from '../sim/grid'
 import type { Report } from '../sim/report'
 import { STARS, type Cell, type Dir, type Level, type Piece, type PieceType } from '../sim/types'
 import { load, renew, restore, store, write, type Best, type Stars, type Stored } from './save'
 
-export type Tool = PieceType | 'erase'
+/** `aisle` paints marked floor. Only the editor has it. */
+export type Tool = PieceType | 'erase' | 'aisle'
 export type Mode = 'build' | 'run' | 'result'
 export type Quality = 'high' | 'medium' | 'low'
 
@@ -26,19 +28,50 @@ export type Cue =
   | { kind: 'pick' | 'place' | 'rotate' | 'remove' | 'deny' | 'undo' | 'start' | 'stop'; ids?: number[]; n: number }
   | { kind: 'draw'; length: number; n: number }
 
-/** Not a level of the course: the packed test floor, and the daily puzzle. */
+/** Not levels of the course: the packed test floor, the daily puzzle, the editor, a level from a link, the start screen. */
 export const STRESS_FLOOR = -1
 export const DAILY = -2
+export const MAKER = -3
+export const SHARED = -4
+export const HOME = -5
+
+/** One step to go back to. In the editor, the blueprint changes along with the pieces. */
+export interface Snap {
+  pieces: Piece[]
+  plan?: Blueprint
+}
+
+export interface Maker {
+  plan: Blueprint
+  /** `edit` changes the building. `solve` plays the level with the building bolted down. */
+  stage: 'edit' | 'solve'
+  /** The blueprint as a level, kept so that it only changes when the design does. */
+  level: Level
+  /** The other half of the design: the building while solving, the line while editing. */
+  building: Piece[]
+  solution: Piece[]
+  /** Set once the author's own line met the order within the budget. Any change to the building clears it. */
+  proof: { cost: number; area: number; line: Piece[] } | null
+  /** The undo steps of the other stage. */
+  aside: { past: Snap[]; future: Snap[] }
+}
 
 export interface GameState {
   levelIndex: number
   /** Today's puzzle, while it is on the bench. It belongs to the day on which it was opened. */
   daily: { day: number; level: Level } | null
+  maker: Maker | null
+  /** A level that came with a link. */
+  shared: { level: Level; code: string } | null
+  /** Why something did not open, in plain words. */
+  trouble: { title: string; text: string } | null
+  /** The level of the course that Play leads to. */
+  course: number
   /** Levels that were rebuilt since the player's last visit and cost them a record or a line. */
   renewed: string[]
   pieces: Piece[]
-  past: Piece[][]
-  future: Piece[][]
+  past: Snap[]
+  future: Snap[]
   mode: Mode
   tool: Tool | null
   selected: number | null
@@ -69,7 +102,7 @@ export interface GameState {
   quality: Quality
   /** Last resort on very slow devices: low quality at a reduced resolution. */
   coarse: boolean
-  panel: 'map' | 'settings' | 'credits' | 'perf' | 'share' | null
+  panel: 'map' | 'settings' | 'credits' | 'perf' | 'share' | 'order' | 'floor' | 'tray' | 'stops' | 'publish' | 'trouble' | null
 }
 
 export type { Best, Stars } from './save'
@@ -78,8 +111,12 @@ export const NO_STARS: Stars = { order: false, budget: false, area: false }
 export const SPEEDS = [1, 3, 8]
 
 const initial: GameState = {
-  levelIndex: 0,
+  levelIndex: HOME,
   daily: null,
+  maker: null,
+  shared: null,
+  trouble: null,
+  course: 0,
   renewed: [],
   pieces: [],
   past: [],
@@ -120,19 +157,22 @@ function kept(level: Level | undefined): Piece[] {
   return pieces
 }
 
+/** The factory behind the start screen: it is always running. */
+const atHome = { levelIndex: HOME, pieces: STRESS_PIECES, mode: 'run' as const }
+
 function fromSave(): GameState {
   const { progress: saved, renewed } = renew(load(), LEVELS)
   Object.assign(layouts, saved.layouts)
-  const levelIndex = Math.max(
+  const course = Math.max(
     0,
     LEVELS.findIndex((l) => l.id === saved.last),
   )
   const setting = (['high', 'medium', 'low'] as const).find((q) => q === saved.quality)
   return {
     ...initial,
-    levelIndex,
+    course,
     renewed,
-    pieces: kept(LEVELS[levelIndex]),
+    ...atHome,
     stars: saved.stars,
     best: saved.best,
     muted: saved.muted,
@@ -141,35 +181,31 @@ function fromSave(): GameState {
   }
 }
 
-/** The daily puzzle that was open when the game was closed. */
-export const openAtStart = load().daily
-
 export const useGame = create<GameState>(fromSave)
 const { getState: get, setState: set } = useGame
 
-/** The level of the course to come back to after the daily puzzle. */
-let last = levelOf(get()).id
 const revs = Object.fromEntries(LEVELS.flatMap((l) => (l.rev ? [[l.id, l.rev]] : [])))
 
 useGame.subscribe((s, prev) => {
-  if (s.levelIndex === STRESS_FLOOR) return
+  if (s.levelIndex === STRESS_FLOOR || s.levelIndex === MAKER) return
   if (
     ['pieces', 'stars', 'best', 'levelIndex', 'muted', 'speed', 'qualitySetting'].every(
       (k) => s[k as keyof GameState] === prev[k as keyof GameState],
     )
   )
     return
-  const { id } = levelOf(s)
-  // Yesterday's puzzle never comes back, so its unfinished line need not be kept.
-  if (s.daily) for (const old of Object.keys(layouts)) if (old.startsWith('daily-') && old !== id) delete layouts[old]
-  layouts[id] = store(s.pieces)
-  if (!s.daily) last = id
+  if (s.levelIndex !== HOME) {
+    const { id } = levelOf(s)
+    // Yesterday's puzzle never comes back, so its unfinished line need not be kept.
+    if (s.daily) forget('daily-', id, 0)
+    if (s.shared) forget('link-', id, 9)
+    layouts[id] = store(s.pieces)
+  }
   write({
     stars: s.stars,
     best: s.best,
     layouts,
-    last,
-    daily: s.daily ? id : null,
+    last: LEVELS[s.course].id,
     revs,
     muted: s.muted,
     speed: s.speed,
@@ -177,13 +213,27 @@ useGame.subscribe((s, prev) => {
   })
 })
 
+/** Drops the oldest unfinished lines of one kind, apart from the open one. */
+function forget(kind: string, open: string, keep: number) {
+  const old = Object.keys(layouts).filter((id) => id.startsWith(kind) && id !== open)
+  for (const id of old.slice(0, Math.max(0, old.length - keep))) delete layouts[id]
+}
+
 /** One level may be left for later: the next one opens as long as no more than one before it is unsolved. */
 export const isOpen = (stars: Record<string, Stars>, index: number) =>
   index <= LEVELS.filter((l) => stars[l.id]?.order).length + 1 || !!stars[LEVELS[index]?.id]?.order
 
-export function levelOf(s: Pick<GameState, 'levelIndex' | 'daily'>): Level {
-  return s.daily && s.levelIndex === DAILY ? s.daily.level : (LEVELS[s.levelIndex] ?? STRESS)
+export function levelOf(s: Pick<GameState, 'levelIndex' | 'daily' | 'maker' | 'shared'>): Level {
+  if (s.levelIndex === DAILY && s.daily) return s.daily.level
+  if (s.levelIndex === MAKER && s.maker) return s.maker.level
+  if (s.levelIndex === SHARED && s.shared) return s.shared.level
+  if (s.levelIndex === HOME) return SHOWROOM
+  return LEVELS[s.levelIndex] ?? STRESS
 }
+/** Whether the building itself is being changed. Then it is made of ordinary pieces that can be moved. */
+export const isEditing = (s: GameState) => s.levelIndex === MAKER && s.maker?.stage === 'edit'
+/** Sources, docks and everything else that belongs to the building. */
+export const buildingOf = (s: GameState): Piece[] => (isEditing(s) ? s.pieces : levelOf(s).fixed)
 /** What stands on the floor right now, including belts being drawn, without the fixed pieces. */
 export const shownPieces = (s: GameState) => s.draft?.pieces ?? s.pieces
 
@@ -193,21 +243,59 @@ const cue = (c: CueBody) => set({ cue: { ...c, n: ++cueCount } as Cue })
 
 const fixedAnd = (pieces: Piece[]) => [...levelOf(get()).fixed, ...pieces]
 
-/** Every change to the line goes through here, so undo always works. */
-function commit(pieces: Piece[]) {
+/** A number no piece has had before. */
+export const mint = () => nextId++
+
+/** Every change goes through here, so undo always works. In the editor the blueprint may change as well. */
+export function commit(pieces: Piece[], plan = get().maker?.plan) {
   const s = get()
-  if (pieces === s.pieces) return
-  set({ pieces, past: [...s.past, s.pieces], future: [], draft: null, ghost: null, marks: [] })
+  const { maker } = s
+  if (pieces === s.pieces && plan === maker?.plan) return
+  set({
+    ...show({ pieces, plan }),
+    past: [...s.past, { pieces: s.pieces, ...(maker && { plan: maker.plan }) }],
+    future: [],
+    draft: null,
+    ghost: null,
+    marks: [],
+  })
 }
+
+/** What changes on the bench when a snapshot is put there. */
+function show({ pieces, plan }: Snap): Partial<GameState> {
+  const { maker, levelIndex } = get()
+  if (!maker || levelIndex !== MAKER || maker.stage === 'solve' || !plan) return { pieces }
+  return { pieces, maker: { ...maker, plan, proof: null, level: editable(plan) } }
+}
+/** The blueprint as a level while its building is still made of loose pieces. Both sources and docks are ready. */
+const NOTHING: Piece[] = []
+export const editable = (plan: Blueprint): Level => ({
+  ...levelOfDesign(plan, [], 'maker-edit'),
+  fixed: NOTHING,
+  sources: plan.sources,
+  docks: plan.docks,
+})
 
 export const actions = {
   openLevel(levelIndex: number) {
-    open({ levelIndex, daily: null })
+    set({ course: levelIndex })
+    open({ levelIndex })
   },
 
   /** Puts the puzzle of a day on the bench. */
   openDaily(day: number, level: Level) {
     open({ levelIndex: DAILY, daily: { day, level } })
+  },
+
+  /** Back to the start screen, with its factory running. */
+  goHome() {
+    open({ levelIndex: HOME })
+    set(atHome)
+  },
+
+  /** Puts a level from a link on the bench. */
+  openShared(level: Level, code: string) {
+    open({ levelIndex: SHARED, shared: { level, code } })
   },
 
   /** Opens the packed floor and runs it. Returns a function that puts everything back. */
@@ -251,7 +339,7 @@ export const actions = {
   aim(cell: Cell | null, fromTray = false) {
     const s = get()
     const tool = s.tool
-    if (!cell || !tool || tool === 'erase' || (tool === 'belt' && !fromTray)) {
+    if (!cell || !tool || tool === 'erase' || tool === 'aisle' || (tool === 'belt' && !fromTray)) {
       if (s.ghost && s.ghost.movingId === undefined) set({ ghost: null })
       return
     }
@@ -269,8 +357,9 @@ export const actions = {
       return false
     }
     const { type, x, z, rot, movingId } = ghost
-    const piece: Piece = { id: movingId ?? nextId++, type, x, z, rot }
     const before = pieces.find((p) => p.id === movingId)
+    const slot = before ? before.slot : freeSlot(pieces, type)
+    const piece: Piece = { id: movingId ?? nextId++, type, x, z, rot, ...(slot !== undefined && { slot }) }
     if (before && before.x === x && before.z === z && before.rot === rot) {
       set({ ghost: null })
       return true
@@ -284,7 +373,7 @@ export const actions = {
   liftPiece(id: number) {
     const p = get().pieces.find((q) => q.id === id)
     if (!p) return
-    set({ ghost: { ...p, movingId: id, ok: true }, selected: id })
+    set({ ghost: { type: p.type, x: p.x, z: p.z, rot: p.rot, movingId: id, ok: true }, selected: id })
     cue({ kind: 'pick', ids: [id] })
   },
 
@@ -346,7 +435,7 @@ export const actions = {
     }
     const p = pieces.find((q) => q.id === selected)
     if (!p) {
-      if (tool && tool !== 'erase') set({ lastRot: turn(lastRot), rotLocked: true })
+      if (tool && tool !== 'erase' && tool !== 'aisle') set({ lastRot: turn(lastRot), rotLocked: true })
       return
     }
     // A long machine keeps a tile it already stands on. Skip the sides where it does not fit.
@@ -367,7 +456,7 @@ export const actions = {
   remove(id: number) {
     const { pieces } = get()
     if (!pieces.some((p) => p.id === id)) return
-    commit(pieces.filter((p) => p.id !== id))
+    commit(closeGap(pieces.filter((p) => p.id !== id)))
     set({ selected: null })
     cue({ kind: 'remove', ids: [id] })
   },
@@ -383,7 +472,8 @@ export const actions = {
     const { past, pieces, future } = get()
     if (!past.length) return
     if (get().mode !== 'build') actions.stop()
-    set({ pieces: past.at(-1)!, past: past.slice(0, -1), future: [pieces, ...future], ghost: null, draft: null, selected: null })
+    const now: Snap = { pieces, plan: get().maker?.plan }
+    set({ ...show(past.at(-1)!), past: past.slice(0, -1), future: [now, ...future], ghost: null, draft: null, selected: null })
     cue({ kind: 'undo' })
   },
 
@@ -391,7 +481,8 @@ export const actions = {
     const { past, pieces, future } = get()
     if (!future.length) return
     if (get().mode !== 'build') actions.stop()
-    set({ pieces: future[0], past: [...past, pieces], future: future.slice(1), ghost: null, draft: null, selected: null })
+    const now: Snap = { pieces, plan: get().maker?.plan }
+    set({ ...show(future[0]), past: [...past, now], future: future.slice(1), ghost: null, draft: null, selected: null })
     cue({ kind: 'undo' })
   },
 
@@ -419,6 +510,7 @@ export const actions = {
 
   finish(report: Report) {
     const s = get()
+    if (s.maker) return finishOwn(report)
     const { id, ideaAfter } = levelOf(s)
     const had = s.stars[id] ?? NO_STARS
     const stars = Object.fromEntries(STARS.map((k) => [k, had[k] || report.stars[k]])) as Stars
@@ -443,9 +535,38 @@ export const actions = {
   },
 }
 
-function open(at: Pick<GameState, 'levelIndex' | 'daily'>) {
-  const { stars, best, muted, quality, qualitySetting, coarse, speed, renewed } = get()
-  set({ ...initial, ...at, pieces: kept(levelOf(at)), stars, best, muted, quality, qualitySetting, coarse, speed, renewed })
+/** A run in the editor earns no stars. Meeting the order within the budget is the proof that the level works. */
+function finishOwn(report: Report) {
+  const { maker, live, pieces } = get()
+  const solved = report.stars.order && report.stars.budget
+  set({
+    mode: 'result',
+    report,
+    live: { ...live, delivered: report.delivered },
+    maker: solved ? { ...maker!, proof: { cost: report.cost, area: report.area, line: pieces } } : maker,
+  })
+}
+
+/** The first free place for a source or a dock. Both exist at most twice. */
+function freeSlot(pieces: Piece[], type: PieceType) {
+  if (type !== 'source' && type !== 'dock') return undefined
+  return pieces.some((p) => p.type === type && p.slot === 0) ? 1 : 0
+}
+/** With the first source or dock gone, the second one takes its place. */
+const closeGap = (pieces: Piece[]) =>
+  pieces.map((p) => (p.slot === 1 && !pieces.some((q) => q.type === p.type && q.slot === 0) ? { ...p, slot: 0 } : p))
+
+/** Clears the bench for another level. Records and settings stay. */
+export function open(at: Pick<GameState, 'levelIndex'> & Partial<Pick<GameState, 'daily' | 'maker' | 'shared'>>) {
+  const { stars, best, muted, quality, qualitySetting, coarse, speed, renewed, course } = get()
+  const place = { daily: null, maker: null, shared: null, ...at }
+  const own = at.levelIndex === MAKER || at.levelIndex === HOME
+  set({
+    ...initial,
+    ...place,
+    pieces: own ? [] : kept(levelOf(place)),
+    ...{ stars, best, muted, quality, qualitySetting, coarse, speed, renewed, course },
+  })
 }
 
 /** The level's idea, offered by itself once two tries have missed it. */

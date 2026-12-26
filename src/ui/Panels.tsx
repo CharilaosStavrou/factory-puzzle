@@ -14,7 +14,17 @@ export function Panels() {
   return null
 }
 
-function Dialog({ title, children, onClose = close, slim }: { title: string; children: ReactNode; onClose?: () => void; slim?: boolean }) {
+export function Dialog({
+  title,
+  children,
+  onClose = close,
+  slim,
+}: {
+  title: string
+  children: ReactNode
+  onClose?: () => void
+  slim?: boolean
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const d = ref.current!
@@ -197,9 +207,7 @@ function Credits() {
         by Lettersoup, SIL Open Font License 1.1.
       </p>
       <h3>Software</h3>
-      <p>
-        React, three.js, React Three Fiber, drei, React Postprocessing and Zustand (MIT License), postprocessing (Zlib License), N8AO (CC0).
-      </p>
+      <p>React, three.js, React Three Fiber, React Postprocessing and Zustand (MIT License), postprocessing (Zlib License), N8AO (CC0).</p>
     </Dialog>
   )
 }

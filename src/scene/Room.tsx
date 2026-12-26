@@ -1,8 +1,7 @@
-import { Environment, Lightformer } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { levelOf, useGame } from '../store/game'
+import { buildingOf, levelOf, useGame } from '../store/game'
 import { kitMaterial } from './kit'
 import * as M from './models'
 import { basePlate, benchProps, LAMP, lampPosts, MARGIN } from './props'
@@ -15,22 +14,9 @@ const TABLE_Y = -0.28
 
 const roomMaterial = kitMaterial()
 
-/** Reflections are painted once from a few soft boxes, so no image has to be downloaded. */
-function Reflections() {
-  return (
-    <Environment frames={1} resolution={256} environmentIntensity={0.85}>
-      <color attach="background" args={['#0b0908']} />
-      <Lightformer form="rect" intensity={7} color="#ffd6a0" position={[-5, 6, 3]} scale={[5, 2.2, 1]} target={[0, 0, 0]} />
-      <Lightformer form="rect" intensity={2.4} color="#9fc4e6" position={[6, 4, -5]} scale={[7, 2, 1]} target={[0, 0, 0]} />
-      <Lightformer form="rect" intensity={1.6} color="#ffe9cc" position={[0, 7, -2]} scale={[8, 0.7, 1]} target={[0, 0, 0]} />
-      <Lightformer form="circle" intensity={9} color="#ffb765" position={[4, 3, 6]} scale={1.1} target={[0, 0, 0]} />
-      <Lightformer form="rect" intensity={0.5} color="#6a4a33" position={[0, -3, 0]} rotation-x={Math.PI / 2} scale={[14, 14, 1]} />
-    </Environment>
-  )
-}
-
 export function Room({ portrait }: { portrait: boolean }) {
   const level = useGame(levelOf)
+  const building = useGame(buildingOf)
   const quality = useGame((s) => s.quality)
   const { board, hall } = level
   const theme = THEMES[hall]
@@ -51,7 +37,8 @@ export function Room({ portrait }: { portrait: boolean }) {
     },
     [wood, print],
   )
-  const plate = useMemo(() => basePlate(board, level.aisles, theme.plate), [board, level, theme])
+  const { aisles } = level
+  const plate = useMemo(() => basePlate(board, aisles, theme.plate), [board, aisles, theme])
   const tools = useMemo(() => benchProps(halfW, halfD, hall), [halfW, halfD, hall])
   const lampsX = useMemo(() => [-0.52, 0.52].map((f) => f * (halfW - MARGIN)), [halfW])
   const lampZ = -halfD + MARGIN * 0.45
@@ -72,7 +59,6 @@ export function Room({ portrait }: { portrait: boolean }) {
 
   return (
     <>
-      <Reflections />
       <group rotation-y={portrait ? -Math.PI / 2 : 0}>
         <primitive object={target} />
         <spotLight
@@ -128,15 +114,15 @@ export function Room({ portrait }: { portrait: boolean }) {
             )}
           </group>
         ))}
-        <NamePlate name={level.name} z={halfD - MARGIN / 2} />
+        {level.name && <NamePlate name={level.name} z={halfD - MARGIN / 2} />}
       </group>
       <mesh geometry={plate} material={roomMaterial} castShadow receiveShadow />
-      {level.fixed.map((p) => p.type === 'dock' && <DockSign key={`${level.id}${p.id}`} dock={p} portrait={portrait} />)}
+      {!level.endless && building.map((p) => p.type === 'dock' && <DockSign key={`${level.id}${p.id}`} dock={p} portrait={portrait} />)}
     </>
   )
 }
 
-const FONT = '"Sofia Sans Extra Condensed Variable", "Sofia Sans Semi Condensed Variable", sans-serif'
+const FONT = 'Tall, "Sofia Sans Extra Condensed Variable", sans-serif'
 
 /** The level name on a brass strip, screwed to the front edge of the plate. */
 function NamePlate({ name, z }: { name: string; z: number }) {

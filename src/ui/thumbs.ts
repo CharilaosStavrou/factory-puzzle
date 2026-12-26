@@ -24,7 +24,7 @@ const goods: Record<string, HTMLCanvasElement> = {}
 
 /** One picture of what was ordered. With two orders, the first one is shown. */
 export const heroShot = (wants: PartKind[]) => goods[kindKey(wants[0])] ?? null
-const kindKey = (k: PartKind) => `${k.shape} ${k.paint}`
+const kindKey = (k: PartKind) => `${k.shape} ${k.paint} ${k.lid ?? ''}`
 
 /** Photographs the real machines for the tray, so the buttons always match the models. */
 export function shootThumbs(gl: THREE.WebGLRenderer, environment: THREE.Texture | null) {
@@ -104,6 +104,9 @@ export function shootThumbs(gl: THREE.WebGLRenderer, environment: THREE.Texture 
     ],
     ['scanner', [rubber(), solid(X.scannerBody()), solid(X.scannerBeam(), 0.12, M.BELT_Y)], 0, 0.6, 4.7],
     ['sorter', [solid(X.sorterBody()), solid(X.sorterTable())], 0, 0.5, 4.3],
+    ['source', [solid(M.sourceBody()), solid(M.sourceStock.sheet())], 0, 0.55, 4.7],
+    ['dock', [solid(M.dockBody())], 0, 0.2, 4],
+    ['bin', [solid(M.binBody())], 0, 0.25, 4],
   ]
 
   const viewport = gl.getViewport(new THREE.Vector4())
@@ -136,19 +139,21 @@ export function shootThumbs(gl: THREE.WebGLRenderer, environment: THREE.Texture 
   const kinds: PartKind[] = [
     { shape: 'box', paint: 'none' },
     { shape: 'box', paint: 'blue' },
-    { shape: 'crate', paint: 'none' },
-    { shape: 'crate', paint: 'blue' },
+    { shape: 'crate', paint: 'none', lid: 'none' },
+    { shape: 'crate', paint: 'blue', lid: 'blue' },
+    { shape: 'crate', paint: 'none', lid: 'blue' },
+    { shape: 'crate', paint: 'blue', lid: 'none' },
   ]
   const big = Math.min(560, canvas.width, canvas.height)
   gl.setViewport(0, 0, big / ratio, big / ratio)
   gl.setScissor(0, 0, big / ratio, big / ratio)
   for (const kind of kinds) {
     const color = new THREE.Color(M.BLUE)
-    const piece = (geometry: THREE.BufferGeometry, y: number) => {
+    const piece = (geometry: THREE.BufferGeometry, y: number, coat = kind.paint) => {
       const g = geometry.clone()
       const n = g.attributes.position.count
       // Everything right of the paint line is wet, so far left means painted all over.
-      const line = kind.paint === 'blue' ? -9 : 9
+      const line = coat === 'blue' ? -9 : 9
       g.setAttribute(
         'iPaint',
         new THREE.BufferAttribute(
@@ -163,7 +168,7 @@ export function shootThumbs(gl: THREE.WebGLRenderer, environment: THREE.Texture 
     const one = (x: number, y: number, z: number, yaw: number) => {
       const group = new THREE.Group()
       group.add(piece(M.box(), 0))
-      if (kind.shape === 'crate') group.add(piece(M.sheet(), M.BOX_H), solid(X.straps()))
+      if (kind.shape === 'crate') group.add(piece(M.sheet(), M.BOX_H, kind.lid), solid(X.straps()))
       group.position.set(x, y, z)
       group.rotation.y = yaw
       return group

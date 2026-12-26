@@ -2,10 +2,11 @@ import { useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { wakeSound } from '../audio/sound'
 import { trayDrag } from '../scene/input'
 import { BUFFER_SIZE, CATALOG, TICKS } from '../sim/catalog'
-import { armCycle } from '../sim/grid'
+import { armCycle, indexCells, linksOf } from '../sim/grid'
 import type { Level, Piece, PieceType } from '../sim/types'
 import { actions, levelOf, SPEEDS, useGame } from '../store/game'
 import { nextHint } from '../store/guide'
+import { roomFor } from '../store/maker'
 import { runner } from '../store/runner'
 import { CoinIcon, PlayIcon, RedoIcon, RotateIcon, SkipIcon, StopIcon, TrashIcon, UndoIcon } from './icons'
 import { useThumbs } from './thumbs'
@@ -54,12 +55,14 @@ function BuildControls() {
   )
 }
 
-function PieceCard({ type, index }: { type: PieceType; index: number }) {
+/** One card of the tray. In the editor the same card bolts a piece to the floor, and there it costs nothing. */
+export function PieceCard({ type, index, building = false }: { type: PieceType; index: number; building?: boolean }) {
   const armed = useGame((s) => s.tool === type)
   const hint = useGame((s) => {
     const h = nextHint(s)
     return h?.kind === 'tray' && h.tool === type
   })
+  const full = useGame((s) => building && !roomFor(type, s.pieces))
   const image = useThumbs()[type]
   const { name, price } = CATALOG[type]
   const drag = useRef<{ id: number; x: number; y: number; out: boolean; was: boolean } | null>(null)
@@ -95,7 +98,8 @@ function PieceCard({ type, index }: { type: PieceType; index: number }) {
     <button
       className={`piece ${hint ? 'hint' : ''}`}
       aria-pressed={armed}
-      aria-label={`${name}, ${price}`}
+      aria-label={building ? name : `${name}, ${price}`}
+      disabled={full}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -108,11 +112,15 @@ function PieceCard({ type, index }: { type: PieceType; index: number }) {
     >
       <span className="shot">{image && <img src={image} alt="" draggable={false} />}</span>
       <span className="name">{name.replace('robot ', '')}</span>
-      <span className="price">
-        <CoinIcon />
-        {price}
-      </span>
-      <kbd>{index + 1}</kbd>
+      {!building && (
+        <>
+          <span className="price">
+            <CoinIcon />
+            {price}
+          </span>
+          <kbd>{index + 1}</kbd>
+        </>
+      )}
     </button>
   )
 }
@@ -168,6 +176,7 @@ const HINTS = {
   path: 'Drag a belt out of the source',
   cells: 'Tap a glowing tile',
   tray: 'New piece: try it out',
+  sides: 'The source can feed more than one belt',
 }
 
 /** What the piece in hand does, and how long it takes. */
@@ -178,7 +187,7 @@ function facts(p: { type: PieceType } & Partial<Piece>, level: Level) {
   const cycle = type === 'arm' && p.x !== undefined ? armCycle(p as Piece, level.aisles) : CATALOG[type].cycle
   const time = `${cycle / TICKS} ${cycle === TICKS ? 'second' : 'seconds'}`
   const text: Partial<Record<PieceType, string>> = {
-    arm: cycle > CATALOG.arm.cycle ? `${time} per part, because the aisle is wide here` : `${time} per part, reaches over an aisle`,
+    arm: cycle > CATALOG.arm.cycle ? `${time}, the aisle is wide here` : `${time} per part, reaches over an aisle`,
     buffer: `keeps ${BUFFER_SIZE} parts on one tile`,
     assembler: `${time}, joins a box and a sheet`,
     scanner: `${time}, cracked parts leave at the side`,
@@ -187,17 +196,30 @@ function facts(p: { type: PieceType } & Partial<Piece>, level: Level) {
   return `${name[0].toUpperCase()}${name.slice(1)}: ${text[type] ?? `${time} per part, ${length} ${length === 1 ? 'tile' : 'tiles'}`}`
 }
 
+/** Whether every dock can be reached. Asked on every change of the game, so the last answer is kept. */
+let last: { pieces: Piece[]; level: Level; yes: boolean } | null = null
+function connected(pieces: Piece[], level: Level) {
+  if (last?.pieces === pieces && last.level === level) return last.yes
+  const all = [...level.fixed, ...pieces]
+  const links = linksOf(all, level.aisles, indexCells(all))
+  const seen = new Set(all.filter((p) => p.type === 'source'))
+  for (const p of seen) for (const e of links.get(p) ?? []) seen.add(e.to)
+  last = { pieces, level, yes: level.fixed.every((p) => p.type !== 'dock' || seen.has(p)) }
+  return last.yes
+}
+
 /** One line of text in a fixed place: the next step, or the facts of the piece in hand. */
 function Display() {
   const text = useGame((s) => {
     if (s.mode === 'run') return s.live.seconds === null ? 'The minute starts with the first delivery' : 'Watch where parts pile up'
     if (s.tool === 'erase') return 'Tap a piece to delete it'
     const hint = s.ghost || s.draft ? null : nextHint(s)
-    const chosen = s.ghost ?? (s.tool ? { type: s.tool } : s.pieces.find((p) => p.id === s.selected))
+    const chosen = s.ghost ?? (s.tool && s.tool !== 'aisle' ? { type: s.tool } : s.pieces.find((p) => p.id === s.selected))
     // Said before anything else, or a returning player would wonder where the old line went.
     if (!chosen && !s.pieces.length && s.renewed.includes(levelOf(s).id)) return 'This level is new. Your stars stay.'
     if (hint && !(chosen && hint.kind === 'tray')) return HINTS[hint.kind]
     if (chosen) return facts(chosen, levelOf(s))
+    if (connected(s.pieces, levelOf(s))) return s.marks.length ? 'Change the line and try again' : 'Press Play'
     return levelOf(s).note ?? 'Connect the source to the dock'
   })
   return (

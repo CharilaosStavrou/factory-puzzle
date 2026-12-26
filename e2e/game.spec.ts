@@ -115,8 +115,7 @@ test('unfinished lines and stars are still there after a reload', async ({ playe
   await player.settle()
   await player.drag([0, 2], [3, 2])
   const line = await player.line()
-  await page.reload()
-  await player.ready()
+  await player.reload()
   expect((await player.state()).levelIndex).toBe(1)
   expect(await player.line()).toEqual(line)
   await player.goTo(0)
@@ -151,6 +150,23 @@ test.describe('with a save that Phase 2 of the game really wrote', () => {
     await player.press('Play')
     await player.press('Skip to result')
     await expect(player.page.getByRole('heading', { name: 'Perfect line' })).toBeVisible()
+  })
+})
+
+test.describe('with a save that Phase 3 of the game really wrote', () => {
+  test.use({ save: readFileSync('src/store/saves/phase3.json', 'utf8'), timezoneId: 'UTC' })
+  test('Play goes on with level 4, and the solved daily puzzle is still solved', async ({ player }) => {
+    const { page } = player
+    expect((await player.state()).levelIndex).toBe(3)
+    expect(await player.line()).toEqual(['belt 1,1 >', 'belt 2,1 >'])
+    await page.clock.setFixedTime(new Date('2026-12-26T18:00:00Z'))
+    await player.press(/^Level map/)
+    await player.press(/^Play the daily puzzle, 3 of 3/)
+    await expect.poll(async () => (await player.state()).daily?.level.id).toBe('daily-2026-12-26')
+    expect((await player.line()).length).toBe(8)
+    await player.press('Play')
+    await player.press('Skip to result')
+    await expect(page.getByRole('heading', { name: 'Perfect line' })).toBeVisible()
   })
 })
 

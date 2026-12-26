@@ -97,6 +97,10 @@ export interface Level {
   stops?: Stop[]
   /** After a win, show the parts that could wait behind this machine. `{n}` is their number. */
   why?: { type: PieceType; text: string }
+  /** Set on levels that a player built. The one to beat is then the author. */
+  author?: true
+  /** The factory behind the start screen never stops. */
+  endless?: true
   budget: number
   area: number
   /** The lowest price and the smallest floor among the stored solutions. */

@@ -13,7 +13,9 @@ const LABEL: Record<Star, string> = { order: 'Order', budget: 'Budget', area: 'F
 export function Result() {
   const report = useGame((s) => s.report)
   const mode = useGame((s) => s.mode)
-  return mode === 'result' && report ? <Sheet report={report} /> : null
+  const own = useGame((s) => !!s.maker)
+  if (mode !== 'result' || !report) return null
+  return own ? <OwnSheet report={report} /> : <Sheet report={report} />
 }
 
 function verdict(r: Report, all: boolean) {
@@ -21,6 +23,47 @@ function verdict(r: Report, all: boolean) {
   if (r.status === 'stuck') return 'The line is stuck'
   if (r.status === 'short') return r.icon === 'wrong' ? 'Wrong parts' : 'Too slow'
   return STARS.every((k) => r.stars[k]) ? 'Perfect line' : all ? 'All three stars' : 'Order met'
+}
+
+/** After a run in the editor. No stars here, only whether the level can go out. */
+function OwnSheet({ report }: { report: Report }) {
+  const { stars, status, cost, area, delivered, sentence } = report
+  const level = useGame(levelOf)
+  const solved = stars.order && stars.budget
+  const met = status === 'met'
+  const sum = (list: number[]) => list.reduce((a, b) => a + b, 0)
+  return (
+    <section className="result own" aria-label="Result">
+      <h2>{solved ? 'It can be solved' : met ? 'Over the budget' : verdict(report, false)}</h2>
+      {solved ? (
+        <p className="why">
+          Your price is {cost} and your floor {area} tiles. Whoever gets the link has to match that.
+        </p>
+      ) : met ? (
+        <p className="why">
+          Your line costs {cost}, but the budget is {level.budget}. Build it cheaper, or raise the budget.
+        </p>
+      ) : (
+        <>
+          <p className="rule">
+            {sum(level.docks.map((d, i) => Math.min(delivered[i], d.perMinute)))} of {sum(level.docks.map((d) => d.perMinute))} parts in one
+            minute
+          </p>
+          <p className="why">{sentence}</p>
+        </>
+      )}
+      <div className="buttons">
+        <button className={solved ? 'plain' : 'main'} onClick={actions.stop} autoFocus={!solved}>
+          {solved ? 'Back to the line' : 'Fix it'}
+        </button>
+        {solved && (
+          <button className="main" onClick={() => useGame.setState({ panel: 'publish' })} autoFocus>
+            <ShareIcon /> Share level
+          </button>
+        )}
+      </div>
+    </section>
+  )
 }
 
 function Sheet({ report }: { report: Report }) {
@@ -31,7 +74,8 @@ function Sheet({ report }: { report: Report }) {
   const met = report.status === 'met'
   const all = STARS.every((k) => earned[k])
   const daily = useGame((s) => s.daily)
-  const next = !daily && index + 1 < LEVELS.length
+  const shared = useGame((s) => !!s.shared)
+  const next = index >= 0 && index + 1 < LEVELS.length
 
   useEffect(() => {
     if (!met) return
@@ -75,12 +119,12 @@ function Sheet({ report }: { report: Report }) {
           <BulbIcon /> {nudge}
         </p>
       )}
-      {earned[level.ideaAfter] && met && (
+      {earned[level.ideaAfter] && met && level.idea.name && (
         <p className="idea">
           <b>{level.idea.name}</b> {level.idea.text}
         </p>
       )}
-      {all && met && <Compare />}
+      {(all || shared) && met && <Compare />}
       {met && daily && <DailyNotes count={DAYS} />}
       <div className="buttons">
         <button className={met ? 'plain' : 'main'} onClick={actions.stop} autoFocus={!met}>
@@ -96,7 +140,12 @@ function Sheet({ report }: { report: Report }) {
             <ShareIcon /> Share
           </button>
         )}
-        {met && !next && !daily && (
+        {met && shared && (
+          <button className="main" onClick={actions.goHome} autoFocus>
+            To the start
+          </button>
+        )}
+        {met && !next && !daily && !shared && (
           <button className="main" onClick={() => useGame.setState({ panel: 'map' })} autoFocus>
             Level map
           </button>
@@ -111,13 +160,23 @@ function Compare() {
   const level = useGame(levelOf)
   const best = useGame((s) => s.best[level.id])
   if (!best) return null
-  const { par } = level
+  const { par, author } = level
   const beaten = best.cost < par.cost || best.area < par.area
   const equal = best.cost === par.cost && best.area === par.area
   return (
     <table className="compare">
       <caption>
-        {beaten ? 'You beat our best layout.' : equal ? 'As good as our best layout.' : 'There is still something to save.'}
+        {author
+          ? beaten
+            ? 'You beat the author.'
+            : equal
+              ? 'As good as the author.'
+              : 'The author is still ahead.'
+          : beaten
+            ? 'You beat our best layout.'
+            : equal
+              ? 'As good as our best layout.'
+              : 'There is still something to save.'}
       </caption>
       <thead>
         <tr>
@@ -137,7 +196,7 @@ function Compare() {
           <td className={best.area <= par.area ? 'good' : ''}>{best.area}</td>
         </tr>
         <tr>
-          <th>Our best</th>
+          <th>{author ? 'Author' : 'Our best'}</th>
           <td>{par.cost}</td>
           <td>{par.area}</td>
         </tr>

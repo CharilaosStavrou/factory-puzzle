@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { LEVELS } from '../levels/levels'
 import { placedOn } from '../levels/map'
 import { SOLUTIONS } from '../levels/solutions'
+import { judge } from '../sim/report'
 import { decode, EMPTY, encode, renew, restore, store } from './save'
 
 /** A sample in the format of the first version that could save. Never edit it: real players have saves like it. */
@@ -58,6 +59,30 @@ describe('records of rebuilt levels', () => {
     const again = renew(decode(encode(progress)), LEVELS)
     expect(again.renewed).toEqual([])
     expect(again.progress).toEqual(progress)
+  })
+})
+
+/** Written by the finished Phase 3 of the game: levels 1 to 3 and the daily puzzle of 26 December solved, level 4 begun. */
+const phase3 = decode(readFileSync(new URL('./saves/phase3.json', import.meta.url), 'utf8'))
+
+describe('a save of Phase 3', () => {
+  it('loads without a loss, and nothing needs another check', () => {
+    expect(Object.keys(phase3.stars)).toEqual(['warm-up', 'wet-paint', 'mind-the-gap', 'daily-2026-12-26'])
+    expect(phase3.layouts['take-turns']).toEqual([
+      ['belt', 1, 1, 0],
+      ['belt', 2, 1, 0],
+    ])
+    expect(phase3.last).toBe('take-turns')
+    const { progress, renewed } = renew(phase3, LEVELS)
+    expect([progress, renewed]).toEqual([phase3, []])
+  })
+
+  it('has records that this version can still repeat', () => {
+    for (const id of ['warm-up', 'wet-paint', 'mind-the-gap']) {
+      const placed = restore(level(id), phase3.layouts[id], 1)
+      const r = judge(level(id), placed)
+      expect([r.stars.order, r.cost, r.area], id).toEqual([true, phase3.best[id].cost, phase3.best[id].area])
+    }
   })
 })
 

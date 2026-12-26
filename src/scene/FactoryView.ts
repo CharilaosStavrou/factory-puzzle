@@ -190,10 +190,12 @@ export class FactoryView {
   private track(s: GameState) {
     const level = levelOf(s)
     const pieces = shownPieces(s)
-    if (level !== this.lastLevel) {
+    // In the editor the blueprint changes all the time. The pieces on the floor are still the same ones.
+    const old = this.lastLevel
+    this.lastLevel = level
+    if (level.id !== old?.id || level.fixed !== old.fixed) {
       this.actors.clear()
       this.shelved.clear()
-      this.lastLevel = level
       this.lastPieces = null
       level.fixed.forEach((p, i) => this.actors.set(p.id, this.actor(p, 0.12 + i * 0.14, true)))
     }

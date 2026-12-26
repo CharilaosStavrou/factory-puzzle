@@ -323,6 +323,12 @@ describe('what limited the line', () => {
     ['no press', warmUp, ['. . . . . .', 'S > > > > X', '. . . . . .'], 'The dock turned away 30 parts that were never pressed.'],
     ['one painter', wetPaint, SOLUTIONS['wet-paint'].naive.map, 'The painter was busy 100% of the time, so parts piled up in front of it.'],
     [
+      'a second painter behind the first',
+      wetPaint,
+      ['. . . . . . .', '. . . . . . .', 'S C> = C> = > X', '. . . . . . .', '. . . . . . .'],
+      'The second painter got parts that were blue already. Put it beside the first one, not behind it.',
+    ],
+    [
       'an aisle',
       level('mind-the-gap'),
       ['. . . # . . .', '. . . # . . .', 'S > # # > > X', '. . # # . . .'],

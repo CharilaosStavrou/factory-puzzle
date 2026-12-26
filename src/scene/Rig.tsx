@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
-import { useGame, levelOf } from '../store/game'
+import { buildingOf, levelOf, useGame } from '../store/game'
 import { MARGIN } from './props'
 import { SIGN, view, worldX, worldZ } from './space'
 
@@ -45,6 +45,7 @@ export function Rig() {
   const size = useThree((s) => s.size)
   const scene = useThree((s) => s.scene)
   const level = useGame(levelOf)
+  const building = useGame(buildingOf)
   const now = useRef({ dist: 0, x: 0, z: 0, ox: 0, oy: 0, level: '', wide: 0 })
   const time = useRef(0)
 
@@ -55,7 +56,8 @@ export function Rig() {
     view.camera = cam
     view.canvas = canvas
   }, [cam, canvas])
-  useEffect(() => camera.reset(), [level])
+  const { cols, rows } = level.board
+  useEffect(() => camera.reset(), [level.id, cols, rows])
 
   useFrame((_, delta) => {
     const dt = Math.max(0, delta)
@@ -81,7 +83,7 @@ export function Rig() {
     cam.updateProjectionMatrix()
     // The counters stand outside the floor and must stay readable.
     const points: [number, number, number][] = corners(halfW, halfD)
-    for (const dock of level.fixed) {
+    for (const dock of building) {
       if (dock.type !== 'dock') continue
       const { out, up } = SIGN[portrait ? 'tall' : 'wide']
       const [wx, wz] = [worldX(board, dock.x) + out, worldZ(board, dock.z)]
@@ -109,7 +111,10 @@ export function Rig() {
     }
     dist = Math.max(dist, 6)
 
-    const wantX = (box.l + box.r) / 2 - (insets.left - insets.right) / 2
+    // Behind the start screen the camera breathes a little.
+    const drift = level.endless && !calm ? time.current : 0
+    const wantX = (box.l + box.r) / 2 - (insets.left - insets.right) / 2 + Math.sin(drift * 0.17) * safe.w * 0.025
+    dist *= 1 - 0.03 * Math.sin(drift * 0.11)
     const wantY = (box.t + box.b) / 2 - (insets.top - insets.bottom) / 2
     if (s.level !== level.id || !s.dist) {
       // A short push-in when a level opens.
